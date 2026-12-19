@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'manager/manager_dashboard.dart';
-import 'customer/dream_home_screen.dart';
+import '../models/afdd_models.dart';
+import 'login_screen.dart';
 
 class RoleSelectorScreen extends StatelessWidget {
   const RoleSelectorScreen({super.key});
@@ -16,12 +16,16 @@ class RoleSelectorScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.electric_bolt_rounded, color: Color(0xFFF39C12), size: 64),
+              const Icon(Icons.electric_bolt_rounded,
+                  color: Color(0xFFF39C12), size: 64),
               const SizedBox(height: 16),
               const Text(
                 'HỆ THỐNG CẢNH BÁO\nPHÓNG HỒ QUANG (AFDD)',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -32,23 +36,29 @@ class RoleSelectorScreen extends StatelessWidget {
               const SizedBox(height: 48),
               _RoleCard(
                 title: 'NGƯỜI QUẢN LÝ (EVN / PCCC)',
-                subtitle: 'Giám sát tổng quan HES, xử lý phiếu & điều phối đội 114',
+                subtitle:
+                    'Giám sát tổng quan HES, xử lý phiếu & điều phối đội 114',
                 icon: Icons.admin_panel_settings,
                 color: const Color(0xFF1F618D),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const ManagerDashboardScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const LoginScreen(role: UserRole.manager),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               _RoleCard(
                 title: 'NGƯỜI DÙNG ĐIỆN (DREAM HOME)',
-                subtitle: 'An toàn điện gia đình, nhánh phòng & thông số công tơ',
+                subtitle:
+                    'An toàn điện gia đình, nhánh phòng & thông số công tơ',
                 icon: Icons.home_rounded,
                 color: const Color(0xFF117A65),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const DreamHomeScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const LoginScreen(role: UserRole.customer),
+                  ),
                 ),
               ),
             ],
@@ -94,13 +104,20 @@ class _RoleCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text(title,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15)),
                   const SizedBox(height: 4),
-                  Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  Text(subtitle,
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12)),
                 ],
               ),
             ),
-            const Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 16),
+            const Icon(Icons.arrow_forward_ios,
+                color: Colors.white70, size: 16),
           ],
         ),
       ),
