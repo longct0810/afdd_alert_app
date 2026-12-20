@@ -1,8 +1,11 @@
+import '../brand.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/afdd_models.dart';
 import '../services/auth_repository.dart';
-import 'app_shell_screen.dart';
+import '../smartgrid/grid_shell.dart';
+import '../smartgrid/api_repository.dart';
+import '../smartgrid/mock_repository.dart';
 
 class LoginScreen extends StatefulWidget {
   final UserRole role;
@@ -47,7 +50,15 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => AppShellScreen(user: user)),
+        MaterialPageRoute(
+            builder: (_) => GridShell(
+                user: user,
+                repository: const bool.fromEnvironment('SMARTGRID_MOBILE_API')
+                    ? ApiGridRepository(user)
+                    : null,
+                profile: user.role == UserRole.customer
+                    ? Profile.home
+                    : Profile.manager)),
       );
     } on AuthException catch (error) {
       if (!mounted) return;
@@ -68,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F8),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF154360),
+        backgroundColor: const Color(0xFF1055BF),
         foregroundColor: Colors.white,
         title: const Text('Đăng nhập'),
       ),
@@ -86,11 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(
-                          Icons.electric_bolt_rounded,
-                          color: Color(0xFF154360),
-                          size: 52,
-                        ),
+                        const AmissLogo(size: 90),
                         const SizedBox(height: 12),
                         Text(
                           roleName,
@@ -98,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF154360),
+                            color: Color(0xFF1055BF),
                           ),
                         ),
                         Text(
@@ -153,7 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ElevatedButton(
                           onPressed: _isSubmitting ? null : _signIn,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF154360),
+                            backgroundColor: const Color(0xFF1055BF),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                           ),

@@ -46,6 +46,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dream Home'), findsOneWidget);
+    await _openLegacy(tester);
     expect(find.text('Trang chủ'), findsOneWidget);
     expect(find.text('Nhật ký'), findsOneWidget);
     expect(find.text('Tài khoản'), findsOneWidget);
@@ -71,6 +72,8 @@ void main() {
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Amiss Mobile'), findsOneWidget);
+    await _openLegacy(tester);
     expect(find.text('HES - EVN / PCCC'), findsOneWidget);
     await tester.tap(find.text('Phiếu sự cố'));
     await tester.pumpAndSettle();
@@ -107,6 +110,16 @@ void main() {
 
     expect(find.text('Thông tin đăng nhập không hợp lệ'), findsOneWidget);
   });
+}
+
+Future<void> _openLegacy(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.person_outline));
+  await tester.pumpAndSettle();
+  final link = find.text('Mở giao diện AFDD cũ');
+  await tester.scrollUntilVisible(link, 200,
+      scrollable: find.byType(Scrollable).first);
+  await tester.tap(link);
+  await tester.pumpAndSettle();
 }
 
 class _FailingAuthRepository implements AuthRepository {

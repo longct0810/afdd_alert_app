@@ -1,3 +1,7 @@
+import '../smartgrid/art.dart';
+import '../brand.dart';
+import '../smartgrid/grid_shell.dart';
+import '../smartgrid/mock_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/afdd_models.dart';
 import 'login_screen.dart';
@@ -8,63 +12,96 @@ class RoleSelectorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E2A47),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Icon(Icons.electric_bolt_rounded,
-                  color: Color(0xFFF39C12), size: 64),
-              const SizedBox(height: 16),
-              const Text(
-                'HỆ THỐNG CẢNH BÁO\nPHÓNG HỒ QUANG (AFDD)',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Kiến trúc Psmart × Infras Consult (V1.5)',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70, fontSize: 14),
-              ),
-              const SizedBox(height: 48),
-              _RoleCard(
-                title: 'NGƯỜI QUẢN LÝ (EVN / PCCC)',
-                subtitle:
-                    'Giám sát tổng quan HES, xử lý phiếu & điều phối đội 114',
-                icon: Icons.admin_panel_settings,
-                color: const Color(0xFF1F618D),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LoginScreen(role: UserRole.manager),
+      body: DecoratedBox(
+          decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                Color(0xffb6e3ff),
+                Color(0xffeff7ff),
+                Colors.white
+              ])),
+          child: SafeArea(
+              child: Center(
+                  child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: SingleChildScrollView(
+                  child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const AmissLogo(size: 80),
+                  const SizedBox(height: 8),
+                  const Text(appName,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xff083c91))),
+                  const Text('Psmart × Infras Consult   •   $appVersion',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xff265492))),
+                  const SizedBox(height: 12),
+                  const Center(child: GridScene()),
+                  const SizedBox(height: 18),
+                  _RoleCard(
+                    title: 'NGƯỜI QUẢN LÝ (EVN / PCCC)',
+                    subtitle: 'Giám sát lưới điện và xử lý sự kiện',
+                    icon: Icons.admin_panel_settings,
+                    color: const Color(0xFF155DD4),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const LoginScreen(role: UserRole.manager),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _RoleCard(
-                title: 'NGƯỜI DÙNG ĐIỆN (DREAM HOME)',
-                subtitle:
-                    'An toàn điện gia đình, nhánh phòng & thông số công tơ',
-                icon: Icons.home_rounded,
-                color: const Color(0xFF117A65),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LoginScreen(role: UserRole.customer),
+                  const SizedBox(height: 16),
+                  _RoleCard(
+                    title: 'NGƯỜI DÙNG ĐIỆN (DREAM HOME)',
+                    subtitle:
+                        'An toàn điện gia đình, nhánh phòng & thông số công tơ',
+                    icon: Icons.home_rounded,
+                    color: const Color(0xFF008476),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const LoginScreen(role: UserRole.customer),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                  const SizedBox(height: 24),
+                  const Text('TRẢI NGHIỆM DỮ LIỆU MẪU',
+                      style: TextStyle(
+                          color: Color(0xff334771),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final p in Profile.values)
+                          FilledButton.tonal(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xffe0edff),
+                                  foregroundColor: const Color(0xff114da8)),
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => GridShell(profile: p))),
+                              child: Text(p.title))
+                      ]),
+                ],
+              )),
+            ),
+          )))),
     );
   }
 }

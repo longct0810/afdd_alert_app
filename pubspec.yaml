@@ -1,7 +1,7 @@
 name: afdd_alert_app
 description: Hệ thống cảnh báo phóng hồ quang (AFDD) - Psmart x Infras Consult
 publish_to: 'none'
-version: 1.0.0+1
+version: 5.1.3+50103
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -20,3 +20,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/amiss.png
+    - assets/grid.png

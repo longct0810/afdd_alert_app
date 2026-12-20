@@ -1,0 +1,39 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmartGrid · Mô phỏng</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101e32;color:#eef6ff;font:15px/1.5 system-ui}main{max-width:460px;margin:auto;padding:18px;background:#091424;min-height:100vh}header,nav,.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}nav{grid-template-columns:repeat(4,1fr);position:sticky;bottom:0;background:#091424;padding:12px 0;gap:4px}button,select,article{background:#172943;border:1px solid #2a405a;color:inherit;border-radius:14px;padding:14px;text-align:left;font:inherit;width:100%;min-width:0}select,nav button{font-size:13px;padding:10px 4px;text-align:center}button,select{cursor:pointer}button:hover,.on{background:#21466c;border-color:#75caff}small,b,strong{display:block}small{color:#aec2da}strong{color:#74d9ff;font-size:20px}h2{margin:18px 0 10px}article,section>button{margin:6px 0}.warn{background:#39232f;border-color:#ac5362;color:#ffb6ae}i{display:block;height:10px;background:#52cecb;border-radius:5px;margin:5px 0 12px}p{color:#c6d6ea}section{min-height:460px}
+</style><main><small>PSMART　/　SMARTGRID　·　DỮ LIỆU MÔ PHỎNG</small><br>
+<header><select id="role" aria-label="Vai trò" onchange="changeRole()"><option>Quản lý 6 nhánh</option><option>Chuyên viên AMI</option><option>Hộ gia đình</option></select><select id="scope" aria-label="Phạm vi" onchange="show()"></select></header>
+<section id="body"></section><nav id="nav"></nav></main>
+<script>
+const el=id=>document.getElementById(id),role=el('role'),scope=el('scope')
+const names=['Trung thế nổi','Trung thế ngầm','Trạm thông minh','Cân pha, cân tải','Đo đếm AMI/AMR','An toàn điện']
+const card=(t,v,s='')=>'<article><small>'+t+'</small><strong>'+v+'</strong>'+s+'</article>'
+const btn=(t,id,c='')=>'<button class="'+c+'" onclick="show('+id+')">'+t+'</button>'
+function changeRole(){scope.innerHTML=(role.selectedIndex===2?['Nhà của tôi']:['Khu vực A','TBA 01']).map(x=>'<option>'+x+'</option>').join('');show()}
+function show(id=0){
+const r=role.selectedIndex,home=r===2,one=scope.selectedIndex||home,allowed=r===0?[0,1,2,3,4,5]:r===1?[4]:[5]
+if(!id&&r)id=allowed[0]+1
+const alert=btn('<b>Hồ quang · Bếp →</b>09:42 · Chờ xác minh',7,'warn')
+const data=[
+['18 điểm','Tuyến 471 · 09:43','LBS 01 ── FPI 02 ── REC 03','FTU trực tuyến · Chưa ghi nhận chỉ báo sự cố'],
+['4 tủ RMU','RMU 02 · IGD600','Ngăn 1 ┃ Ngăn 2 ┃ Ngăn 3','Cáp vào　　MBA　　 Cáp ra<br>FPI ngăn 3 chưa có dữ liệu'],
+['Tải 72%','TBA 01 · Máy biến áp','72% tải · 61 °C','Thanh cái 43 °C · cos φ 0,97<br>AHF · THD dòng 4%'],
+['Lộ 2 · Tự động','TBA 01 / Lộ 2 · Trước → Sau','LPB · 09:30',['A 120 → 94','B 70 → 91','C 86 → 91','N 45 → 6'].map((x,i)=>x+' A<i style="width:'+ [78,76,76,5][i]+'%"></i>').join('')],
+['Thiếu 2 điểm','TBA 01 · Kỳ hôm qua','Tổng trạm → Lộ 2 → Hộ','Lộ 2 · Đã nhận 98/100 công tơ<br>Thiếu CT-07 và CT-12'],
+['1 cảnh báo','Bếp · 09:42','AFDD · Chờ xác minh','MCB 2P · Nhiệt độ đầu cực<br>Vào 32 / 33 °C · Ra 35 / 34 °C']]
+let h=''
+if(!id)h='<h2>Tổng quan</h2>'+alert+'<p>1 cảnh báo chờ xác minh · 2 điểm đo thiếu số liệu</p><div class="grid">'+allowed.map(i=>one&&i<2?btn(names[i]+'<small>Xem cấp khu vực</small>',i+1):btn('<small>0'+(i+1)+'</small><b>'+names[i]+'</b><small>'+data[i][0]+'</small>',i+1)).join('')+'</div>'
+else if(id<=6){
+let i=id-1,d=data[i]
+h='<h2>'+(home?'Nhà của tôi':names[i])+'</h2>'
+if(one&&i<2)h+=card('Phạm vi','Chọn Khu vực A','Tuyến trung thế được quản lý ở cấp khu vực.')
+else h+=(i===5?alert:'')+card(d[1],d[2],d[3])+(i===4?btn('Kiểm tra đối soát →',8):'')+(i===2?btn('Xem LPB lộ 2 →',4)+btn('Đo đếm cùng trạm →',5):'')+(i===3?btn('Đối soát điện năng →',8):'')
+}else if(id===7)h='<h2>'+(home?'Cảnh báo':'Sự kiện và phiếu')+'</h2>'+(r===1?card('Chất lượng dữ liệu','2 điểm thiếu',btn('Xem danh sách →',5)):card('09:42 · Bếp · AFDD','Cảnh báo hồ quang','Chưa xác nhận có cháy. Nguồn iHub và I/O AMI đã được liên kết với cùng sự kiện.')+btn('Xem thiết bị →',6)+(home?'':card('Phiếu #021','Chờ xác minh','Phụ trách · Đội 2')))
+else if(id===8)h='<h2>Phân tích</h2>'+card('Đối soát · TBA 01 / Lộ 2','Chưa đủ dữ liệu','Kỳ hôm qua · Thiếu 2 công tơ. Chưa tính tỷ lệ tổn thất.')+btn('Xem điểm đo →',5)+(r?'':card('Mất điện','Chưa đủ bằng chứng','FPI ngăn 3 thiếu dữ liệu. Cần đối chiếu RTU và công tơ.')+card('Sức khỏe thiết bị','TBA 01','Nhiệt độ MBA tăng 3 °C so với cùng mức tải tuần trước.'))
+else h='<h2>Tài khoản</h2>'+card('Quyền mô phỏng',role.value,'Chỉ xem · '+allowed.map(i=>names[i]).join(', '))
+el('body').innerHTML=h
+el('nav').innerHTML=[[0,home?'Nhà':r?'Đo đếm':'Tổng quan'],[7,home?'Cảnh báo':'Sự kiện'],...(home?[]:[[8,'Phân tích']]),[9,'Tài khoản']].map(([k,t])=>btn(t,k,k===id||(!k&&id<=6)?'on':'')).join('')
+window.scrollTo(0,0)}
+changeRole()
+</script></html>
