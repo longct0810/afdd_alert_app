@@ -78,31 +78,18 @@ class SmartGridAuthRepository implements AuthRepository {
       String? token;
       String? cookie;
       Object? profile;
-      if (data case [{'ok': true, 'mataikhoan': final accountId}, ...]) {
+      if (data case [{'ok': true}, ...]) {
         cookie = RegExp(r'(?:^|,\s*)(sid=[^;,\s]+)')
             .firstMatch(response.headers['set-cookie'] ?? '')
             ?.group(1);
-        // Browsers manage HttpOnly cookies and hide Set-Cookie from Dart.
-        final me = await connection.get(
-          Uri.parse(baseUrl).resolve('/api/me'),
-          headers: {if (cookie != null) 'Cookie': cookie},
-        ).timeout(const Duration(seconds: 15));
-        if (me.statusCode != 200) {
-          throw const AuthException(
-              'Không thể xác nhận phiên đăng nhập SmartGrid.');
-        }
-        profile = jsonDecode(utf8.decode(me.bodyBytes));
-        if (profile is! Map ||
-            profile['user'] is! Map ||
-            profile['user']['mataikhoan'].toString() != accountId.toString()) {
-          throw const FormatException();
-        }
+        profile = data.first;
       } else if (data case {'accessToken': String jwt}
           when jwt.trim().isNotEmpty) {
         token = jwt;
-        profile = data;
+        profile = data['user'];
       }
-      if (profile case {'user': Map<String, dynamic> user}) {
+      if (profile case Map<String, dynamic> user) {
+        final category = int.tryParse(user['danhmucid'].toString());
         final id = user['mataikhoan'];
         final name = user['tennguoidung'] ?? user['ten'];
         if ((id is int || id is String && id.trim().isNotEmpty) &&
@@ -114,7 +101,9 @@ class SmartGridAuthRepository implements AuthRepository {
               displayName: name is String && name.trim().isNotEmpty
                   ? name
                   : request.username,
-              role: request.role);
+              role: category != null && category != -1
+                  ? UserRole.manager
+                  : UserRole.customer);
         }
       }
       throw const FormatException();
