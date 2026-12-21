@@ -1,0 +1,103 @@
+import 'dart:async';
+import 'package:afdd_alert_app/services/auth_repository.dart';
+import 'package:afdd_alert_app/smartgrid/domain.dart';
+import 'package:afdd_alert_app/smartgrid/grid_shell.dart';
+import 'package:afdd_alert_app/smartgrid/scada_view.dart';
+import 'package:afdd_alert_app/smartgrid/stations_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class RefreshRepository extends StationsRepository {
+  RefreshRepository()
+      : super(const AuthUser(
+            id: '7',
+            displayName: 'Test',
+            accountType: MobileAccountType.stationTechnician,
+            accessToken: 'jwt'));
+  Completer<List<Site>>? nextSites;
+  Completer<List<DeviceReading>>? nextReadings;
+  int deviceCalls = 0;
+  List<Site> sites() => [
+        Site('001', 'Test station', 'Updated $deviceCalls', {
+          Module.station: {}
+        }, [
+          Asset('42', 'MBA device', Module.station, 'MBA', '$deviceCalls', {},
+              []),
+        ], [], {}, summary: const {
+          'P tổng': '100 kW'
+        })
+      ];
+  List<DeviceReading> readings() => const [
+        DeviceReading('5000', '', '230', ''),
+        DeviceReading('5200', '', '0.9', ''),
+      ];
+  @override
+  Future<Map<String, dynamic>> loadProfile() async => {};
+  @override
+  Future<List<Site>> load() async =>
+      nextSites == null ? sites() : await nextSites!.future;
+  @override
+  Future<List<DeviceReading>> loadDeviceData(
+      String code, String deviceId) async {
+    deviceCalls++;
+    return nextReadings == null ? readings() : await nextReadings!.future;
+  }
+}
+
+void main() {
+  testWidgets(
+      'timer refresh retains detail, selected bay and scroll position, including on failure',
+      (tester) async {
+    final repo = RefreshRepository();
+    await tester.pumpWidget(MaterialApp(home: GridShell(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MBA device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Chất lượng điện năng'));
+    await tester.pumpAndSettle();
+    final viewState = tester.state(find.byType(ScadaView));
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scroll.position.jumpTo(20);
+    final offset = scroll.position.pixels;
+    repo.nextSites = Completer<List<Site>>();
+    repo.nextReadings = Completer<List<DeviceReading>>();
+    await tester.pump(const Duration(seconds: 30));
+    expect(tester.state(find.byType(ScadaView)), same(viewState));
+    expect(scroll.position.pixels, offset);
+    repo.nextSites!.complete(repo.sites());
+    await tester.pump();
+    await tester.pump();
+    expect(repo.deviceCalls, 2);
+    expect(tester.state(find.byType(ScadaView)), same(viewState));
+    expect(find.text('THD điện áp & dòng điện'), findsOneWidget);
+    expect(scroll.position.pixels, offset);
+    repo.nextReadings!.completeError(StateError('Network unavailable'));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(ScadaView)), same(viewState));
+    expect(find.text('THD điện áp & dòng điện'), findsOneWidget);
+    expect(find.textContaining('Đang hiển thị bản ghi trước'), findsOneWidget);
+    repo.nextSites = Completer<List<Site>>();
+    repo.nextReadings = Completer<List<DeviceReading>>();
+    await tester.pump(const Duration(seconds: 30));
+    repo.nextSites!.complete(repo.sites());
+    await tester.pump();
+    await tester.pump();
+    repo.nextReadings!.complete(const [
+      DeviceReading('5000', '', '231', ''),
+      DeviceReading('5200', '', '1.2', ''),
+    ]);
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(ScadaView)), same(viewState));
+    expect(find.text('1.200'), findsOneWidget);
+    expect(find.text('0.900'), findsNothing);
+    expect(scroll.position.pixels, offset);
+    repo.nextSites = Completer<List<Site>>();
+    await tester.pump(const Duration(seconds: 30));
+    repo.nextSites!.completeError(StateError('Network unavailable'));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(ScadaView)), same(viewState));
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

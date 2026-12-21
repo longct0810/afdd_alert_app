@@ -3,7 +3,6 @@ import '../brand.dart';
 import '../smartgrid/grid_shell.dart';
 import '../smartgrid/mock_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import '../models/afdd_models.dart';
 import 'login_screen.dart';
 
 class RoleSelectorScreen extends StatelessWidget {
@@ -48,30 +47,15 @@ class RoleSelectorScreen extends StatelessWidget {
                   const Center(child: GridScene()),
                   const SizedBox(height: 18),
                   _RoleCard(
-                    title: 'NGƯỜI QUẢN LÝ (EVN / PCCC)',
-                    subtitle: 'Giám sát lưới điện và xử lý sự kiện',
+                    title: 'ĐĂNG NHẬP HỆ THỐNG',
+                    subtitle:
+                        'Hệ thống xác định phạm vi theo loại tài khoản của bạn',
                     icon: Icons.admin_panel_settings,
                     color: const Color(0xFF155DD4),
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) =>
-                            const LoginScreen(role: UserRole.manager),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _RoleCard(
-                    title: 'NGƯỜI DÙNG ĐIỆN (DREAM HOME)',
-                    subtitle:
-                        'An toàn điện gia đình, nhánh phòng & thông số công tơ',
-                    icon: Icons.home_rounded,
-                    color: const Color(0xFF008476),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            const LoginScreen(role: UserRole.customer),
+                        builder: (_) => const LoginScreen(),
                       ),
                     ),
                   ),

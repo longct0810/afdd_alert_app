@@ -173,16 +173,15 @@ class _AccountPage extends StatelessWidget {
                 ),
               ),
               title: Text(user.displayName),
-              subtitle: Text(
-                isManager ? 'Người quản lý • EVN / PCCC' : 'Người dùng điện',
-              ),
+              subtitle: Text(user.accountType.label),
             ),
           ),
           const Card(
             child: ListTile(
               leading: Icon(Icons.cloud_off_outlined),
               title: Text('Kết nối API'),
-              subtitle: Text('Đã đăng nhập SmartGrid. Dữ liệu thiết bị là dữ liệu mẫu.'),
+              subtitle: Text(
+                  'Đã đăng nhập SmartGrid. Dữ liệu thiết bị là dữ liệu mẫu.'),
             ),
           ),
           const SizedBox(height: 8),

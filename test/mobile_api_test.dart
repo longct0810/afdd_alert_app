@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:afdd_alert_app/smartgrid/api_repository.dart';
-import 'package:afdd_alert_app/models/afdd_models.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,7 +9,7 @@ void main() {
   const user = AuthUser(
       id: '1',
       displayName: 'Test',
-      role: UserRole.manager,
+      accountType: MobileAccountType.stationTechnician,
       accessToken: 'sample');
   test('snapshot scopes devices and confirms event transitions', () async {
     final event = {

@@ -1,0 +1,402 @@
+import 'package:material_ui/material_ui.dart';
+import 'components.dart';
+import 'electrical.dart';
+import 'stations_repository.dart';
+
+class ScadaPoint {
+  final int ioa;
+  final String label;
+  final Map<int, String>? states;
+  const ScadaPoint(this.ioa, this.label, [this.states]);
+}
+
+class ScadaSection {
+  final String title;
+  final String? tab;
+  final List<String> columns;
+  final List<List<ScadaPoint>> rows;
+  const ScadaSection(this.title, this.columns, this.rows, {this.tab});
+}
+
+const switchStates = {0: 'CLOSE', 1: 'OPEN'};
+const alarmStates = {0: 'Có cảnh báo', 1: 'Bình thường'};
+
+/// Legacy dashboard mappings from SmartGrid render.js and equipment-config.js.
+/// RTU profiles use separate configuration and must not inherit these addresses.
+List<ScadaSection> scadaSections(String type,
+    [List<DeviceReading> readings = const []]) {
+  final sections = <ScadaSection>[];
+  final normalized = type.trim().toUpperCase();
+  final profile = ['RTU', 'DFE'].contains(normalized) ||
+      (['RMU', 'AIO'].contains(normalized) &&
+          readings.any((r) {
+            final ioa = int.tryParse(r.ioa);
+            return ioa != null && ioa >= 16385 && ioa <= 32767;
+          }));
+  if (profile) return lbsProfileSections(readings);
+  if (['MBA', 'AIO'].contains(normalized)) {
+    sections.addAll([
+      const ScadaSection('Công suất', [
+        'Pha',
+        'P (kW)',
+        'Q (kVAR)'
+      ], [
+        [ScadaPoint(5073, 'A'), ScadaPoint(5076, 'A')],
+        [ScadaPoint(5074, 'B'), ScadaPoint(5077, 'B')],
+        [ScadaPoint(5075, 'C'), ScadaPoint(5078, 'C')],
+      ]),
+      const ScadaSection('Điện năng', [
+        'Thông số',
+        'Giá trị'
+      ], [
+        [ScadaPoint(5800, 'Tác dụng giao (kWh)')],
+        [ScadaPoint(5801, 'Tác dụng nhận (kWh)')],
+        [ScadaPoint(5803, 'Tác dụng tổng (kWh)')],
+        [ScadaPoint(5804, 'Phản kháng giao (kvarh)')],
+        [ScadaPoint(5805, 'Phản kháng nhận (kvarh)')],
+        [ScadaPoint(5808, 'Biểu kiến giao (kVAh)')],
+        [ScadaPoint(5809, 'Biểu kiến nhận (kVAh)')]
+      ]),
+      const ScadaSection('Khoang hạ thế', [
+        'Pha',
+        'U (V)',
+        'I (A)',
+        'COSφ',
+        'T (°C)'
+      ], [
+        [
+          ScadaPoint(5000, 'A'),
+          ScadaPoint(5006, 'A'),
+          ScadaPoint(5040, 'A'),
+          ScadaPoint(1008, 'A')
+        ],
+        [
+          ScadaPoint(5001, 'B'),
+          ScadaPoint(5007, 'B'),
+          ScadaPoint(5041, 'B'),
+          ScadaPoint(1009, 'B')
+        ],
+        [
+          ScadaPoint(5002, 'C'),
+          ScadaPoint(5008, 'C'),
+          ScadaPoint(5042, 'C'),
+          ScadaPoint(1010, 'C')
+        ]
+      ]),
+      const ScadaSection('THD điện áp & dòng điện', [
+        'Pha',
+        'THD U (%)',
+        'THD I (%)'
+      ], [
+        [ScadaPoint(5200, 'A'), ScadaPoint(5500, 'A')],
+        [ScadaPoint(5300, 'B'), ScadaPoint(5600, 'B')],
+        [ScadaPoint(5400, 'C'), ScadaPoint(5700, 'C')],
+      ]),
+      const ScadaSection('Môi trường & giám sát', [
+        'Thông số',
+        'Trạng thái'
+      ], [
+        [ScadaPoint(1011, 'Nhiệt độ môi trường (°C)')],
+        [ScadaPoint(3000, 'Rò điện', alarmStates)],
+        [
+          ScadaPoint(3001, 'Cửa khoang', {0: 'Đang mở', 1: 'Đang đóng'})
+        ]
+      ])
+    ]);
+  }
+  if (['RMU', 'AIO'].contains(normalized)) {
+    for (final incoming in [true, false]) {
+      sections.add(ScadaSection(incoming ? 'Ngăn LBS 1' : 'Ngăn LBS 2', const [
+        'Thông số',
+        'Trạng thái'
+      ], [
+        [
+          ScadaPoint(incoming ? 3118 : 3119, 'Điều khiển',
+              const {0: 'REMOTE', 1: 'LOCAL'})
+        ],
+        [ScadaPoint(incoming ? 3101 : 3106, 'Dao cắt tải', switchStates)],
+        if (incoming) [const ScadaPoint(3100, 'SF6', alarmStates)],
+        [ScadaPoint(incoming ? 3105 : 3111, 'Sự cố cáp', alarmStates)],
+        [ScadaPoint(incoming ? 3103 : 3108, 'Dao tiếp địa', switchStates)],
+      ]));
+      if (incoming) {
+        sections.add(const ScadaSection('Đo lường LBS 1', [
+          'Pha',
+          'I (A)',
+          'T (°C)'
+        ], [
+          [ScadaPoint(3301, 'A'), ScadaPoint(3305, 'A')],
+          [ScadaPoint(3302, 'B'), ScadaPoint(3306, 'B')],
+          [ScadaPoint(3303, 'C'), ScadaPoint(3307, 'C')]
+        ]));
+      }
+    }
+    sections.addAll([
+      const ScadaSection('Ngăn cầu chì', [
+        'Thông số',
+        'Trạng thái'
+      ], [
+        [ScadaPoint(3112, 'Dao tải', switchStates)],
+        [ScadaPoint(3114, 'Tiếp địa', switchStates)],
+        [ScadaPoint(3116, 'Cầu chì', alarmStates)]
+      ]),
+      const ScadaSection('Ngăn máy cắt', [
+        'Thông số',
+        'Trạng thái'
+      ], [
+        [ScadaPoint(3120, 'Máy cắt', switchStates)],
+        [
+          ScadaPoint(3122, 'Lò xo', {0: 'Hết', 1: 'Tích năng'})
+        ],
+        [ScadaPoint(3124, 'Cách ly', switchStates)],
+        [ScadaPoint(3126, 'Tiếp địa', switchStates)],
+        [ScadaPoint(3128, 'Relay trip', alarmStates)]
+      ]),
+      ScadaSection('Relay E0320S', const [
+        'Dòng điện',
+        'Sơ cấp (A)',
+        'Thứ cấp (A)'
+      ], [
+        for (final (i, name)
+            in ['Ia', 'Ib', 'Ic', 'In', '3I0', 'I1', 'I2'].indexed)
+          [ScadaPoint(3408 + i, name), ScadaPoint(3400 + i, name)]
+      ]),
+      const ScadaSection('Tần số relay', [
+        'Thông số',
+        'Hz'
+      ], [
+        [ScadaPoint(3407, 'Tần số')]
+      ])
+    ]);
+  }
+  return sections;
+}
+
+/// Same monitoring address rules as SmartGrid config/taikhoan4/rtu-ioa.json.
+/// Commands are a separate address space and do not identify monitoring bays.
+List<ScadaSection> lbsProfileSections(List<DeviceReading> readings) {
+  final indices = <int>{};
+  for (final reading in readings) {
+    final ioa = int.tryParse(reading.ioa);
+    if (ioa == null) continue;
+    if (ioa >= 0 && ioa <= 16383) indices.add(ioa ~/ 5);
+    if (ioa >= 16385 && ioa <= 32767) indices.add((ioa - 16385) ~/ 29);
+  }
+  final sorted = indices.toList()..sort();
+  return [
+    for (final index in sorted) ...[
+      ScadaSection(
+          'Trạng thái LBS ${index + 1}',
+          const ['Thông số', 'Trạng thái'],
+          [
+            [
+              ScadaPoint(
+                  index * 5, 'Dao cắt tải', const {1: 'CLOSE', 2: 'OPEN'})
+            ],
+            [
+              ScadaPoint(index * 5 + 1, 'ES CLOSE', const {0: 'OFF', 1: 'ON'})
+            ],
+            [
+              ScadaPoint(index * 5 + 2, 'ES OPEN', const {0: 'OFF', 1: 'ON'})
+            ],
+            [
+              ScadaPoint(index * 5 + 3, 'Sự cố cáp',
+                  const {0: 'Bình thường', 1: 'Có cảnh báo'})
+            ],
+            [ScadaPoint(index * 5 + 4, 'SF6', alarmStates)],
+          ],
+          tab: 'Ngăn LBS ${index + 1}'),
+      ScadaSection(
+          'Đo lường LBS ${index + 1}',
+          const ['Pha', 'U (V)', 'I (A)', 'COSφ'],
+          [
+            for (final (phase, name) in ['A', 'B', 'C'].indexed)
+              [
+                ScadaPoint(16385 + index * 29 + phase, name),
+                ScadaPoint(16385 + index * 29 + 3 + phase, name),
+                ScadaPoint(16385 + index * 29 + 15 + phase, name),
+              ]
+          ],
+          tab: 'Ngăn LBS ${index + 1}'),
+      ScadaSection(
+          'Công suất LBS ${index + 1}',
+          const ['Pha', 'P (kW)', 'Q (kVAR)', 'S (kVA)'],
+          [
+            for (final (phase, name) in ['A', 'B', 'C'].indexed)
+              [
+                ScadaPoint(16385 + index * 29 + 6 + phase, name),
+                ScadaPoint(16385 + index * 29 + 9 + phase, name),
+                ScadaPoint(16385 + index * 29 + 12 + phase, name),
+              ]
+          ],
+          tab: 'Ngăn LBS ${index + 1}'),
+      ScadaSection(
+          'Thông số tổng LBS ${index + 1}',
+          const ['Thông số', 'Giá trị'],
+          [
+            for (final (offset, name) in [
+              'Tổng P',
+              'Tổng Q',
+              'Tổng S',
+              'COS tổng',
+              'UAB (V)',
+              'UBC (V)',
+              'UAC (V)',
+              'Tần số (Hz)',
+              'Nhiệt độ',
+              'U0 (V)',
+              'I0 (A)',
+            ].indexed)
+              [ScadaPoint(16385 + index * 29 + 18 + offset, name)]
+          ],
+          tab: 'Ngăn LBS ${index + 1}'),
+    ]
+  ];
+}
+
+String scadaValue(ScadaPoint point, DeviceReading? reading) {
+  final value = num.tryParse(reading?.value.trim() ?? '');
+  if (value == null || !value.isFinite) return '—';
+  if (point.states != null) return point.states![value] ?? '—';
+  return value.toStringAsFixed(3);
+}
+
+String scadaTab(String title) => switch (title) {
+      'Công suất' || 'Điện năng' => 'Công tơ tổng',
+      'Khoang hạ thế' || 'Môi trường & giám sát' => 'Khoang hạ thế',
+      'Ngăn LBS 1' || 'Đo lường LBS 1' => 'Ngăn LBS 1',
+      'Ngăn máy cắt' || 'Relay E0320S' || 'Tần số relay' => 'Ngăn máy cắt',
+      'THD điện áp & dòng điện' => 'Chất lượng điện năng',
+      _ => title,
+    };
+
+class ScadaView extends StatefulWidget {
+  final List<DeviceReading> readings;
+  final String deviceType;
+  const ScadaView(
+      {super.key, required this.readings, required this.deviceType});
+
+  @override
+  State<ScadaView> createState() => _ScadaViewState();
+}
+
+class _ScadaViewState extends State<ScadaView> {
+  String? selectedTab;
+  @override
+  Widget build(BuildContext context) {
+    final readings = widget.readings;
+    final deviceType = widget.deviceType;
+    final values = {for (final r in readings) int.tryParse(r.ioa): r};
+    final sections = scadaSections(deviceType, readings);
+    // Hide unrelated panels when the selected device supplies only a subset.
+    final visible = sections
+        .where((s) =>
+            s.rows.expand((r) => r).any((p) => values.containsKey(p.ioa)))
+        .toList();
+    final tabs =
+        visible.map((s) => (s.tab ?? scadaTab(s.title))).toSet().toList();
+    if (!tabs.contains(selectedTab)) selectedTab = tabs.firstOrNull;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (tabs.isNotEmpty)
+        DefaultTabController(
+            key: ValueKey(tabs.join('|')),
+            length: tabs.length,
+            initialIndex: tabs.indexOf(selectedTab!),
+            child: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                onTap: (i) => setState(() {
+                      selectedTab = tabs[i];
+                    }),
+                tabs: [for (final title in tabs) Tab(text: title)])),
+      for (final section
+          in visible.where((s) => (s.tab ?? scadaTab(s.title)) == selectedTab))
+        Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Panel(
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.bolt,
+                    size: 19, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 6),
+                Expanded(child: heading(section.title))
+              ]),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: ConstrainedBox(
+                          constraints:
+                              BoxConstraints(minWidth: constraints.maxWidth),
+                          child: DataTable(
+                              horizontalMargin: 0,
+                              columnSpacing: 16,
+                              headingRowHeight: 36,
+                              dataRowMinHeight: 44,
+                              dataRowMaxHeight: 60,
+                              columns: [
+                                for (final col in section.columns)
+                                  DataColumn(
+                                      label: Text(col,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall))
+                              ],
+                              rows: [
+                                for (final row in section.rows)
+                                  DataRow(cells: [
+                                    DataCell(Text(row.first.label,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                phaseColors[row.first.label]))),
+                                    for (final point in row)
+                                      DataCell(Tooltip(
+                                          message:
+                                              'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
+                                          child: Text(
+                                              scadaValue(
+                                                  point, values[point.ioa]),
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: point.states != null
+                                                      ? scadaValue(
+                                                                  point,
+                                                                  values[point
+                                                                      .ioa]) ==
+                                                              'Có cảnh báo'
+                                                          ? Colors.red
+                                                          : null
+                                                      : phaseColors[
+                                                          point.label],
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures()
+                                                  ]))))
+                                  ])
+                              ])))),
+              if (section.rows
+                  .expand((r) => r)
+                  .any((p) => values[p.ioa]?.time.isNotEmpty ?? false))
+                Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                        'Bản ghi (UTC+7): ${section.rows.expand((r) => r).map((p) => values[p.ioa]?.time).whereType<String>().where((t) => t.isNotEmpty).toSet().join(' • ')}',
+                        style: Theme.of(context).textTheme.bodySmall)),
+            ]))),
+      const SizedBox(height: 12),
+      ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: visible.isEmpty,
+          title: const Text('Tất cả thông số IOA'),
+          children: [
+            for (final r in readings)
+              ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(r.name),
+                  subtitle: Text('IOA ${r.ioa} • ${r.time}'),
+                  trailing: Text(r.value,
+                      style: const TextStyle(fontWeight: FontWeight.bold)))
+          ])
+    ]);
+  }
+}

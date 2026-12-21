@@ -6,19 +6,19 @@
 // tree, read text, and verify that the values of widget properties are correct.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:afdd_alert_app/smartgrid/mock_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:afdd_alert_app/main.dart';
-import 'package:afdd_alert_app/models/afdd_models.dart';
 import 'package:afdd_alert_app/screens/login_screen.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 
 void main() {
-  testWidgets('role selection opens login and validates required fields',
+  testWidgets('login opens without requesting a client-selected role',
       (WidgetTester tester) async {
     await tester.pumpWidget(const AfddAlertApp());
 
-    await tester.tap(find.text('NGƯỜI DÙNG ĐIỆN (DREAM HOME)'));
+    await tester.tap(find.text('ĐĂNG NHẬP HỆ THỐNG'));
     await tester.pumpAndSettle();
 
     expect(find.text('Đăng nhập'), findsOneWidget);
@@ -31,9 +31,14 @@ void main() {
 
   testWidgets('successful login opens customer bottom navigation',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
         home: LoginScreen(
-            role: UserRole.customer, authRepository: _TestAuthRepository())));
+            repositoryBuilder: (user) => MockGridRepository(
+                user.accountType == MobileAccountType.dreamHome
+                    ? Profile.home
+                    : Profile.technician),
+            authRepository:
+                const _TestAuthRepository(MobileAccountType.dreamHome))));
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Tài khoản / Số điện thoại'),
       'user@example.com',
@@ -56,11 +61,16 @@ void main() {
     expect(find.text('Nhật ký an toàn & Sự cố'), findsOneWidget);
   });
 
-  testWidgets('manager login opens incident and account destinations',
+  testWidgets('station technician login opens its scoped destinations',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
         home: LoginScreen(
-            role: UserRole.manager, authRepository: _TestAuthRepository())));
+            repositoryBuilder: (user) => MockGridRepository(
+                user.accountType == MobileAccountType.dreamHome
+                    ? Profile.home
+                    : Profile.technician),
+            authRepository: const _TestAuthRepository(
+                MobileAccountType.stationTechnician))));
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Tài khoản / Số điện thoại'),
       'operator',
@@ -73,6 +83,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Amiss Mobile'), findsOneWidget);
+    expect(find.textContaining('Kỹ thuật trạm'), findsOneWidget);
     await _openLegacy(tester);
     expect(find.text('HES - EVN / PCCC'), findsOneWidget);
     await tester.tap(find.text('Phiếu sự cố'));
@@ -91,7 +102,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: LoginScreen(
-          role: UserRole.manager,
           authRepository: _FailingAuthRepository(),
         ),
       ),
@@ -130,11 +140,14 @@ class _FailingAuthRepository implements AuthRepository {
 }
 
 class _TestAuthRepository implements AuthRepository {
-  const _TestAuthRepository();
+  final MobileAccountType accountType;
+
+  const _TestAuthRepository(this.accountType);
+
   @override
   Future<AuthUser> signIn(LoginRequest request) async => AuthUser(
       id: '1',
       accessToken: 'test',
       displayName: 'Điều hành viên',
-      role: request.role);
+      accountType: accountType);
 }

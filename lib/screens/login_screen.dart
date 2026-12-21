@@ -1,19 +1,19 @@
 import '../brand.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../models/afdd_models.dart';
 import '../services/auth_repository.dart';
 import '../smartgrid/grid_shell.dart';
-import '../smartgrid/api_repository.dart';
+import '../smartgrid/stations_repository.dart';
+import '../smartgrid/domain.dart';
 import '../smartgrid/mock_repository.dart';
 
 class LoginScreen extends StatefulWidget {
-  final UserRole role;
   final AuthRepository authRepository;
+  final GridRepository Function(AuthUser)? repositoryBuilder;
 
   const LoginScreen({
     super.key,
-    required this.role,
+    this.repositoryBuilder,
     this.authRepository = const SmartGridAuthRepository(),
   });
 
@@ -44,7 +44,6 @@ class _LoginScreenState extends State<LoginScreen> {
         LoginRequest(
           username: _usernameController.text.trim(),
           password: _passwordController.text,
-          role: widget.role,
         ),
       );
       if (!mounted) return;
@@ -53,12 +52,14 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(
             builder: (_) => GridShell(
                 user: user,
-                repository: const bool.fromEnvironment('SMARTGRID_MOBILE_API')
-                    ? ApiGridRepository(user)
-                    : null,
-                profile: user.role == UserRole.customer
-                    ? Profile.home
-                    : Profile.manager)),
+                repository: widget.repositoryBuilder?.call(user) ??
+                    StationsRepository(user),
+                profile: switch (user.accountType) {
+                  MobileAccountType.allBranches => Profile.manager,
+                  MobileAccountType.stationTechnician => Profile.technician,
+                  MobileAccountType.ami => Profile.ami,
+                  MobileAccountType.dreamHome => Profile.home,
+                })),
       );
     } on AuthException catch (error) {
       if (!mounted) return;
@@ -72,10 +73,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isManager = widget.role == UserRole.manager;
-    final roleName = isManager ? 'Người quản lý' : 'Người dùng điện';
-    final roleSubtitle = isManager ? 'EVN / PCCC' : 'Gia đình / Cơ sở';
-
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F8),
       appBar: AppBar(
@@ -99,19 +96,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         const AmissLogo(size: 90),
                         const SizedBox(height: 12),
-                        Text(
-                          roleName,
+                        const Text(
+                          'Đăng nhập hệ thống',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF1055BF),
                           ),
                         ),
-                        Text(
-                          roleSubtitle,
+                        const Text(
+                          'Phạm vi truy cập được xác định theo loại tài khoản.',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.black54),
+                          style: TextStyle(color: Colors.black54),
                         ),
                         const SizedBox(height: 24),
                         TextFormField(

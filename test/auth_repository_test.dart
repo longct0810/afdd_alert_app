@@ -10,14 +10,14 @@ void main() {
   const login = LoginRequest(
     username: 'operator',
     password: ' mẫu@ ',
-    role: UserRole.manager,
   );
 
   test('SmartGrid login sends only credentials and reads the session',
       () async {
     final client = MockClient((request) async {
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/login');
+      expect(
+          request.url.toString(), 'http://dev1app.ifc.com.vn:6573/api/login');
       expect(request.headers['content-type'], 'application/json');
       expect(jsonDecode(utf8.decode(request.bodyBytes)), {
         'username': login.username,
@@ -25,7 +25,7 @@ void main() {
       });
       return http.Response.bytes(
           utf8.encode(
-            '{"user":{"mataikhoan":7,"danhmucid":-1,"tennguoidung":"Hà"},"accessToken":"jwt"}',
+            '{"user":{"mataikhoan":7,"loaitaikhoan_mb":0,"tennguoidung":"Hà"},"accessToken":"jwt"}',
           ),
           200);
     });
@@ -33,13 +33,17 @@ void main() {
     expect(user.id, '7');
     expect(user.displayName, 'Hà');
     expect(user.accessToken, 'jwt');
-    expect(user.role, UserRole.customer);
+    expect(user.accountType, MobileAccountType.stationTechnician);
+    expect(user.role, UserRole.manager);
   });
 
-  test('login alone determines the dashboard regardless of role selection',
-      () async {
-    for (final category in [0, '23', -1, '-1', null, 'invalid']) {
-      final manager = category == 0 || category == '23';
+  test('login parses each supported account type from the API', () async {
+    for (final (category, expectedType) in [
+      (-1, MobileAccountType.allBranches),
+      ('0', MobileAccountType.stationTechnician),
+      (1, MobileAccountType.ami),
+      ('2', MobileAccountType.dreamHome),
+    ]) {
       final client = MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.path, '/api/login');
@@ -49,30 +53,35 @@ void main() {
                 'ok': true,
                 'mataikhoan': 7,
                 'ten': 'Operator',
-                if (category != null) 'danhmucid': category,
+                'loaitaikhoan_mb': category,
               }
             ]),
             200,
             headers: {'set-cookie': 'sid=test; Secure; HttpOnly'});
       });
-      final user =
-          await SmartGridAuthRepository(client: client).signIn(LoginRequest(
-        username: login.username,
-        password: login.password,
-        role: manager ? UserRole.customer : UserRole.manager,
-      ));
+      final user = await SmartGridAuthRepository(client: client).signIn(login);
       expect(user.sessionCookie, 'sid=test');
-      expect(user.role, manager ? UserRole.manager : UserRole.customer);
+      expect(user.accountType, expectedType);
+      expect(
+        user.role,
+        expectedType == MobileAccountType.dreamHome
+            ? UserRole.customer
+            : UserRole.manager,
+      );
     }
   });
 
-  test('rejects failed or incomplete sessions', () async {
+  test('rejects failed sessions and missing or unsupported account types',
+      () async {
     for (final response in [
       http.Response('{}', 401),
-      http.Response('[{"ok":false,"mataikhoan":7,"danhmucid":0}]', 200),
+      http.Response('[{"ok":false,"mataikhoan":7,"loaitaikhoan_mb":0}]', 200),
       http.Response('invalid', 200),
       http.Response('{"user":{"mataikhoan":7}}', 200),
       http.Response('{"accessToken":"jwt"}', 200),
+      http.Response(
+          '{"user":{"mataikhoan":7,"loaitaikhoan_mb":99},"accessToken":"jwt"}',
+          200),
     ]) {
       final repository = SmartGridAuthRepository(
         client: MockClient((_) async => response),

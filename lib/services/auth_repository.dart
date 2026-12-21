@@ -10,26 +10,52 @@ class AuthUser {
   final String? accessToken;
   final String? sessionCookie;
   final String displayName;
-  final UserRole role;
+  final MobileAccountType accountType;
 
   const AuthUser({
     required this.id,
     this.accessToken,
     this.sessionCookie,
     required this.displayName,
-    required this.role,
+    required this.accountType,
   });
+
+  UserRole get role => accountType == MobileAccountType.dreamHome
+      ? UserRole.customer
+      : UserRole.manager;
+}
+
+enum MobileAccountType {
+  allBranches(-1, 'Quản lý toàn bộ 6 nhánh'),
+  stationTechnician(0, 'Kỹ thuật trạm'),
+  ami(1, 'AMI'),
+  dreamHome(2, 'DreaHome');
+
+  final int code;
+  final String label;
+
+  const MobileAccountType(this.code, this.label);
+
+  static MobileAccountType? parse(Object? value) {
+    final code = switch (value) {
+      int code => code,
+      String value => int.tryParse(value.trim()),
+      _ => null,
+    };
+    for (final type in values) {
+      if (type.code == code) return type;
+    }
+    return null;
+  }
 }
 
 class LoginRequest {
   final String username;
   final String password;
-  final UserRole role;
 
   const LoginRequest({
     required this.username,
     required this.password,
-    required this.role,
   });
 }
 
@@ -51,7 +77,9 @@ class SmartGridAuthRepository implements AuthRepository {
 
   final http.Client? client;
   static const baseUrl = String.fromEnvironment('SMARTGRID_BASE_URL',
-      defaultValue: 'https://smartgrid.ifc.com.vn:6336');
+      defaultValue: 'http://dev1app.ifc.com.vn:6573');
+  static const authBaseUrl =
+      String.fromEnvironment('SMARTGRID_AUTH_BASE_URL', defaultValue: baseUrl);
 
   @override
   Future<AuthUser> signIn(LoginRequest request) async {
@@ -59,7 +87,7 @@ class SmartGridAuthRepository implements AuthRepository {
     try {
       final response = await connection
           .post(
-            Uri.parse(baseUrl).resolve('/api/login'),
+            Uri.parse(authBaseUrl).resolve('/api/login'),
             headers: {'Content-Type': 'application/json'},
             body: utf8.encode(jsonEncode({
               'username': request.username,
@@ -76,35 +104,41 @@ class SmartGridAuthRepository implements AuthRepository {
       }
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       String? token;
-      String? cookie;
       Object? profile;
-      if (data case [{'ok': true}, ...]) {
-        cookie = RegExp(r'(?:^|,\s*)(sid=[^;,\s]+)')
-            .firstMatch(response.headers['set-cookie'] ?? '')
-            ?.group(1);
+      if (data is List &&
+          data.isNotEmpty &&
+          data.first is Map<String, dynamic> &&
+          (data.first as Map<String, dynamic>)['ok'] == true) {
         profile = data.first;
-      } else if (data case {'accessToken': String jwt}
-          when jwt.trim().isNotEmpty) {
-        token = jwt;
-        profile = data['user'];
+      } else if (data is Map<String, dynamic>) {
+        final jwt = data['accessToken'];
+        if (jwt is String && jwt.trim().isNotEmpty) token = jwt;
+        profile = data['user'] ?? data['data'] ?? data;
       }
+      final cookie = RegExp(r'(?:^|,\s*)(sid=[^;,\s]+)')
+          .firstMatch(response.headers['set-cookie'] ?? '')
+          ?.group(1);
       if (profile case Map<String, dynamic> user) {
-        final category = int.tryParse(user['danhmucid'].toString());
+        final accountType = MobileAccountType.parse(user['loaitaikhoan_mb']);
         final id = user['mataikhoan'];
         final name = user['tennguoidung'] ?? user['ten'];
-        if ((id is int || id is String && id.trim().isNotEmpty) &&
-            user['result'] == null) {
-          return AuthUser(
-              id: id.toString(),
-              accessToken: token,
-              sessionCookie: cookie,
-              displayName: name is String && name.trim().isNotEmpty
-                  ? name
-                  : request.username,
-              role: category != null && category != -1
-                  ? UserRole.manager
-                  : UserRole.customer);
+        if (id is! int && (id is! String || id.trim().isEmpty) ||
+            user['result'] != null) {
+          throw const FormatException();
         }
+        if (accountType == null) {
+          throw const AuthException(
+              'Tài khoản chưa có loại tài khoản được hỗ trợ.');
+        }
+        return AuthUser(
+          id: id.toString(),
+          accessToken: token,
+          sessionCookie: cookie,
+          displayName: name is String && name.trim().isNotEmpty
+              ? name
+              : request.username,
+          accountType: accountType,
+        );
       }
       throw const FormatException();
     } on FormatException {

@@ -23,7 +23,20 @@ Dữ liệu thay đổi, ghim, đề nghị và chế độ sáng tối chỉ t�
 
 ## Hợp đồng API đề xuất
 
-Chưa triển khai endpoint trên máy chủ. Sau khi thống nhất hợp đồng, chạy `flutter run --dart-define=SMARTGRID_MOBILE_API=true --dart-define=SMARTGRID_BASE_URL=https://ten-may-chu`. Chỉ luồng đăng nhập dùng cờ này. API sử dụng HTTPS, Bearer hoặc cookie sid từ phiên đăng nhập. Kiểm tra riêng chính sách cookie và CORS nếu chạy Web. Lỗi API không tự chuyển sang dữ liệu giả.
+### Đăng nhập và phạm vi tài khoản
+
+Ứng dụng gọi `POST /api/login` tại `http://dev1app.ifc.com.vn:6573` với JSON gồm `username` và `password`. Có thể cấu hình host bằng `--dart-define=SMARTGRID_AUTH_BASE_URL=...`. Phạm vi không lấy từ lựa chọn trên màn hình; app đọc `loaitaikhoan_mb` trong hồ sơ tài khoản do API trả về:
+
+| `loaitaikhoan_mb` | Phạm vi | Hồ sơ app |
+| --- | --- | --- |
+| `-1` | Quản lý toàn bộ 6 nhánh | Quản lý |
+| `0` | Kỹ thuật trạm | Kỹ thuật trạm |
+| `1` | AMI | Chuyên viên AMI |
+| `2` | DreaHome | Dream Home |
+
+Mã thiếu hoặc không hỗ trợ sẽ từ chối đăng nhập thay vì gán phạm vi mặc định. HTTP hiện chỉ được cho phép với host dev này trên Android/iOS; thông tin đăng nhập không được mã hóa trên đường truyền. Chỉ dùng để phát triển, không dùng production; cần chuyển máy chủ sang HTTPS trước khi phát hành.
+
+Sau đăng nhập, dữ liệu nghiệp vụ mặc định là mô phỏng theo hồ sơ tài khoản. Có thể bật API snapshot chưa triển khai bằng `flutter run --dart-define=SMARTGRID_MOBILE_API=true --dart-define=SMARTGRID_BASE_URL=https://ten-may-chu`. `SMARTGRID_BASE_URL` chỉ cấu hình API dữ liệu; API này sử dụng HTTPS, Bearer hoặc cookie sid từ phiên đăng nhập. Máy chủ phải giới hạn dữ liệu theo tài khoản/nhánh; kiểm tra riêng chính sách cookie và CORS nếu chạy Web. Lỗi API không tự chuyển sang dữ liệu giả.
 
 ### GET /api/mobile/v1/snapshot
 
@@ -77,3 +90,110 @@ flutter analyze --no-pub
 flutter test --no-pub
 flutter build apk --debug --no-pub
 ```
+
+### Tổng quan dùng API SmartGrid hiện có
+
+Sau đăng nhập, app giữ `AuthUser.accessToken` trong bộ nhớ của phiên và gửi
+`Authorization: Bearer <accessToken>` cho `GET /api/account/me`,
+`GET /api/stations` và `GET /api/stations/overview`. Không lưu mật khẩu/token
+xuống file; khi khởi động lại app cần đăng nhập lại. Luồng đăng nhập thật dùng
+`StationsRepository`; màn hình chọn hồ sơ mẫu vẫn dùng mock như trước.
+
+Hồ sơ tải độc lập, hỗ trợ avatar data URI PNG/JPEG/WebP và URL ảnh; avatar mặc
+định SVG của server được thay bằng biểu tượng tài khoản. Loại tài khoản mobile
+vẫn lấy từ `loaitaikhoan_mb` lúc login (không thay bằng `accountType` của web).
+Danh sách trạm lấy từ directory và ghép số đo theo `code`; không gán số đo tổng
+của trạm cho từng thiết bị. API tổng quan chỉ đọc, không tạo quyền điều khiển hay
+phiếu sự cố giả từ cảnh báo đo lường. Server hiện giới hạn API trạm cho tài khoản
+web `loaitaikhoan = 0`, và overview còn cần quyền 35; lỗi 403 hiển thị trên màn
+hình, vẫn truy cập hồ sơ/đăng xuất được.
+
+Làm mới mỗi 30 giây khi app đang hoạt động, hoặc bằng nút làm mới. Khi tải lỗi,
+không tiếp tục hiển thị số đo cũ. Token hết hạn (401) yêu cầu đăng nhập lại.
+
+
+### Flutter Web và CORS
+
+Login và API trạm mặc định cùng dùng `http://dev1app.ifc.com.vn:6573`
+(cổng dev này chưa hỗ trợ TLS). `SMARTGRID_AUTH_BASE_URL` mặc định theo
+`SMARTGRID_BASE_URL`, có thể ghi đè riêng khi cần.
+
+Server SMARTGRID_ dùng danh sách `CORS_ORIGINS`. Để cho phép cổng localhost
+thay đổi của Flutter Web ở môi trường phát triển, đặt
+`CORS_ALLOW_LOCALHOST=true` trên máy chủ API rồi khởi động lại dịch vụ.
+Production giữ `false` và khai báo đúng origin của ứng dụng trong `CORS_ORIGINS`.
+Ví dụ với cổng web cố định:
+
+```sh
+# Cấu hình trên máy chủ API, thêm vào danh sách origin hiện có:
+# CORS_ORIGINS=...,http://localhost:46757
+# Sau khi nạp lại cấu hình server, chạy app:
+flutter run -d chrome --web-port=46757
+```
+
+Thay đổi CORS trong source local chưa có tác dụng với server dev1app cho đến khi
+được triển khai. Hot reload không cập nhật dart-define; cần dừng và chạy lại app.
+
+
+### Cổng web cố định
+
+Chạy `./scripts/run_web.sh` hoặc chọn cấu hình VS Code
+`Flutter Web (localhost:46757)` rồi nhấn F5. Ứng dụng luôn mở tại
+`http://localhost:46757`.
+
+Lệnh tương đương: `flutter run -d chrome --web-hostname=localhost --web-port=46757`.
+Trên server API, thêm `http://localhost:46757` vào danh sách `CORS_ORIGINS`
+hiện có và khởi động lại dịch vụ để cho phép đúng origin này.
+
+### Dữ liệu khi mở thiết bị
+
+Bấm thiết bị trên Tổng quan/Hệ thống để gọi `POST /api/sodomotsoi/getData`
+với `{code: mã trạm}` và JWT đăng nhập. Trang chi tiết lọc theo `id_thietbi`,
+hiển thị tên thông số (`ten_ioa`, dự phòng `IOA <địa chỉ>`), giá trị và thời gian
+bản ghi UTC+7. Giá trị đã được server áp dụng scale, app không nhân scale lần nữa.
+Có trạng thái đang tải, chưa có dữ liệu, lỗi và nút tải lại. Tải lại giữ bản ghi
+trước và cập nhật tại chỗ. Dữ liệu chi tiết được tải khi mở thiết bị, bấm tải lại
+hoặc sau khi timer tổng quan cập nhật thành công.
+Tự làm mới tổng quan giữ trang thiết bị đang mở nếu thiết bị vẫn thuộc trạm.
+
+### View SCADA theo SmartGrid
+
+Trang chi tiết dùng `scada_view.dart`, đối chiếu mapping từ
+`public/javascripts/dashboard/render.js`, `equipment-config.js` và các IOA THD
+trong `dashboard.js` của SmartGrid. MBA/AIO hiển thị công suất, điện năng,
+khoang hạ thế, môi trường, rò điện/cửa khoang và THD; RMU/AIO hiển thị LBS,
+cầu chì, máy cắt và dòng sơ/thứ cấp relay E0320S. Chỉ hiện nhóm có IOA trong
+snapshot của chính thiết bị; các ô thiếu/không hợp lệ hiện `—`.
+
+Các bảng dùng màu pha A/B/C và cuộn ngang khi màn hình hẹp. Mục mở rộng giữ
+nguyên tất cả IOA để xem cả những điểm chưa có mapping. RTU/DFE dùng profile địa chỉ riêng theo SmartGrid, không áp dụng mapping legacy. THD hiện giá trị snapshot,
+chưa có biểu đồ lịch sử hoặc kết nối socket trong view này.
+
+### Điều hướng trên mobile
+
+Menu vận hành: Tổng quan / Hệ thống / Cảnh báo / Biểu đồ / Cá nhân.
+Trang chi tiết chia tab theo công tơ/ngăn: Công tơ tổng, Khoang hạ thế,
+Ngăn LBS 1…N, Cầu chì, Máy cắt (kèm relay), Chất lượng điện năng; chỉ tạo tab có dữ liệu.
+Các bảng của ngăn đang chọn hiển thị bên dưới thanh tab cuộn ngang.
+
+Màn hình Biểu đồ riêng có bộ chọn thiết bị, tải getData đúng mã trạm và lọc ID
+thiết bị. Hiện tại biểu đồ cột ngang so sánh A/B/C cho U/I/COSφ/nhiệt độ,
+công suất và THD từ snapshot. Cột dùng trị tuyệt đối để biểu diễn độ dài,
+nhãn giữ nguyên dấu. Không nội suy thành lịch sử. Biểu đồ xu hướng có sẵn
+trong dữ liệu mô phỏng cũng được chuyển về màn hình Biểu đồ.
+
+Công tơ tổng gộp P/Q vào một bảng theo pha. Chất lượng điện năng gộp THD U/I
+vào một bảng theo pha. Profile RTU/DFE tạo động các ngăn LBS từ IOA giám sát
+trong getData, theo `config/taikhoan4/rtu-ioa.json` của SmartGrid: trạng thái
+bắt đầu 0, bước 5, kết thúc 16383; đo lường bắt đầu 16385, bước 29,
+kết thúc 32767. Giữ số thứ tự thực tế khi các ngăn không liên tiếp.
+RMU/AIO có địa chỉ đo thuộc profile này cũng dùng cách tạo động tương ứng.
+Các thiết bị legacy vẫn dùng những địa chỉ ngăn đã được khai báo trong render.js.
+
+### Làm mới dữ liệu không nháy màn hình
+
+Timer 30 giây giữ nội dung hiện tại, cập nhật danh sách trạm tại chỗ và dùng key
+ổn định theo mã trạm/ID thiết bị. Trang chi tiết và Biểu đồ nhận phiên bản cập nhật
+để tải số liệu mới mà không dựng lại view/tab. Thanh báo tải nhỏ nằm ở vị trí cố
+định; vòng tải lớn chỉ hiện lần đầu. Lỗi mạng giữ dữ liệu trước cùng thông báo
+chưa cập nhật được; lỗi 401/403 xóa dữ liệu đã mất quyền truy cập.

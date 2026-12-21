@@ -52,8 +52,10 @@ class Site {
   final List<Asset> assets;
   final List<Incident> events;
   final Map<String, String> reports;
+  final Map<String, String> summary;
   const Site(this.id, this.title, this.updated, this.access, this.assets,
-      this.events, this.reports);
+      this.events, this.reports,
+      {this.summary = const {}});
   Iterable<Asset> devices(Module m) =>
       assets.where((a) => a.module == m && access.containsKey(m));
   Asset asset(String id) => assets.firstWhere((a) => a.id == id);

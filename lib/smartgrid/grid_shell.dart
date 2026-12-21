@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'stations_repository.dart';
+import 'device_telemetry.dart';
+import 'scada_charts.dart';
 import 'charts.dart';
 import '../brand.dart';
 import 'glass.dart';
@@ -25,7 +30,137 @@ class GridShell extends StatefulWidget {
   State<GridShell> createState() => _GridShellState();
 }
 
-class _GridShellState extends State<GridShell> {
+class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
+  Timer? refreshTimer;
+  Map<String, dynamic>? profile;
+  String? profileError;
+  bool refreshing = false;
+  List<Site>? loadedSites;
+  String? refreshError;
+  int dataRevision = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (repo is StationsRepository) {
+      loadProfile();
+      refreshTimer =
+          Timer.periodic(const Duration(seconds: 30), (_) => refresh());
+    }
+  }
+
+  Future<void> loadProfile() async {
+    try {
+      final result = await (repo as StationsRepository).loadProfile();
+      if (mounted) {
+        setState(() {
+          profile = result;
+          profileError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => profileError = error.toString());
+      }
+    }
+  }
+
+  Future<void> refresh() async {
+    if (refreshing ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
+    setState(() {
+      refreshing = true;
+    });
+    try {
+      final rows = await repo.load();
+      if (mounted) {
+        setState(() {
+          loadedSites = rows;
+          refreshError = null;
+          dataRevision++;
+          final selected =
+              hasSite ? rows.indexWhere((s) => s.id == site.id) : -1;
+          index = selected < 0 ? 0 : selected;
+          if (selected < 0) {
+            path.clear();
+          } else {
+            for (var i = 0; i < path.length; i++) {
+              final item = path[i];
+              if (item is Asset) {
+                final updated = rows[index]
+                    .assets
+                    .where((a) => a.id == item.id)
+                    .firstOrNull;
+                if (updated == null) {
+                  path.clear();
+                  break;
+                }
+                path[i] = updated;
+              }
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          refreshError = error.toString();
+          if (error is StationApiException &&
+              [401, 403].contains(error.status)) {
+            loadedSites = [];
+            path.clear();
+          }
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          refreshing = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && repo is StationsRepository) {
+      refresh();
+    }
+  }
+
+  void logout() => Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const RoleSelectorScreen()),
+      (_) => false);
+
+  Widget avatar() {
+    final url = profile?['avatarUrl'];
+    ImageProvider? image;
+    if (url is String && url.startsWith('data:image/')) {
+      try {
+        image = MemoryImage(base64Decode(url.split(',').last));
+      } catch (_) {}
+    } else if (url is String && !url.endsWith('.svg')) {
+      image = NetworkImage(
+          Uri.parse(SmartGridAuthRepository.baseUrl).resolve(url).toString());
+    }
+    return CircleAvatar(
+        child: image == null
+            ? const Icon(Icons.person_outline)
+            : ClipOval(
+                child: Image(
+                    image: image,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.person_outline))));
+  }
+
   late final repo = widget.repository ?? MockGridRepository(widget.profile);
   late Future<List<Site>> pending = repo.load();
   int tab = 0, index = 0;
@@ -34,6 +169,8 @@ class _GridShellState extends State<GridShell> {
   final search = TextEditingController();
   @override
   void dispose() {
+    refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     search.dispose();
     super.dispose();
   }
@@ -43,13 +180,14 @@ class _GridShellState extends State<GridShell> {
   bool isPinned(Asset a) => pins.contains((site.id, a.id));
   final requests = <(String, String), String>{};
   late Site site;
+  bool hasSite = false;
   bool get home => widget.profile == Profile.home;
   bool get demo => repo is MockGridRepository;
   List<Incident> get active =>
       site.events.where((e) => e.stage != Stage.closed).toList();
   List<String> get labels => home
       ? ['Nhà', 'Điện năng', 'Cảnh báo', 'Nhật ký', 'Cá nhân']
-      : ['Tổng quan', 'Hệ thống', 'Sự kiện', 'Phân tích', 'Cá nhân'];
+      : ['Tổng quan', 'Hệ thống', 'Cảnh báo', 'Biểu đồ', 'Cá nhân'];
   void go(Object item) => setState(() => path.add(item));
   void reset(int t) {
     tab = t;
@@ -115,22 +253,36 @@ class _GridShellState extends State<GridShell> {
         child: FutureBuilder<List<Site>>(
             future: pending,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) {
+              final currentSites = loadedSites ?? snap.data;
+              if (currentSites == null &&
+                  snap.connectionState != ConnectionState.done) {
                 return const Scaffold(
                     body: Center(child: CircularProgressIndicator()));
               }
-              if (snap.hasError || snap.data!.isEmpty) {
+              if (currentSites == null || currentSites.isEmpty) {
                 return Scaffold(
-                    body: Center(
-                        child: FilledButton(
-                            onPressed: () =>
-                                setState(() => pending = repo.load()),
-                            child: Text(snap.hasError
-                                ? 'Lỗi tải dữ liệu • Thử lại'
-                                : 'Chưa được cấp phạm vi • Tải lại'))));
+                    appBar: AppBar(title: const Text('SmartGrid')),
+                    body:
+                        ListView(padding: const EdgeInsets.all(24), children: [
+                      ...account(),
+                      const SizedBox(height: 24),
+                      Text(refreshError ??
+                          (snap.hasError
+                              ? '${snap.error}'
+                              : 'Chưa có trạm trong phạm vi được cấp quyền.')),
+                      FilledButton(
+                          onPressed: () => setState(() {
+                                loadedSites = null;
+                                refreshError = null;
+                                pending = repo.load();
+                              }),
+                          child: const Text('Tải lại')),
+                    ]));
               }
-              final sites = snap.data!;
+              final sites = currentSites;
+              index = index.clamp(0, sites.length - 1);
               site = sites[index];
+              hasSite = true;
               return PopScope(
                   canPop: path.isEmpty,
                   onPopInvokedWithResult: (ok, _) {
@@ -152,6 +304,16 @@ class _GridShellState extends State<GridShell> {
                                   ? (home ? 'Dream Home' : appName)
                                   : title)),
                           actions: [
+                            if (!demo)
+                              IconButton(
+                                  tooltip: 'Làm mới',
+                                  onPressed: refreshing ? null : refresh,
+                                  icon: refreshing
+                                      ? const SizedBox.square(
+                                          dimension: 18,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2))
+                                      : const Icon(Icons.refresh)),
                             if (demo)
                               Container(
                                   padding: const EdgeInsets.symmetric(
@@ -179,11 +341,13 @@ class _GridShellState extends State<GridShell> {
                               constraints: const BoxConstraints(maxWidth: 520),
                               child: ListView(
                                   key: ValueKey((
-                                    index,
+                                    site.id,
                                     tab,
-                                    path.lastOrNull is Incident
-                                        ? 'event'
-                                        : path.lastOrNull
+                                    switch (path.lastOrNull) {
+                                      Asset a => ('asset', a.id),
+                                      Incident _ => 'event',
+                                      final item => item,
+                                    }
                                   )),
                                   padding: EdgeInsets.fromLTRB(
                                       16,
@@ -192,6 +356,13 @@ class _GridShellState extends State<GridShell> {
                                       116 +
                                           MediaQuery.paddingOf(context).bottom),
                                   children: [
+                                    SizedBox(
+                                        child: refreshError == null
+                                            ? null
+                                            : Text(
+                                                'Chưa cập nhật được dữ liệu. Đang hiển thị bản ghi trước. $refreshError',
+                                                style: TextStyle(
+                                                    color: scheme.error))),
                                     if (path.isEmpty)
                                       StationStrip(
                                           sites,
@@ -261,7 +432,7 @@ class _GridShellState extends State<GridShell> {
                                             Icons.notifications_active_outlined,
                                             home
                                                 ? Icons.history
-                                                : Icons.insights,
+                                                : Icons.show_chart,
                                             Icons.person_outline
                                           ][i]),
                                           label: l)
@@ -293,6 +464,15 @@ class _GridShellState extends State<GridShell> {
     if (item is Asset) return detail(item);
     if (item is Module) return module(item);
     return switch (tab) {
+      0 when repo is StationsRepository => [
+          heading('Tổng quan trạm'),
+          Panel(Column(children: [
+            for (final r in site.summary.entries) Reading(r.key, r.value),
+          ])),
+          for (final r in site.reports.entries) line(r.key, r.value),
+          heading('Thiết bị'),
+          for (final a in site.assets) device(a),
+        ],
       0 => home
           ? module(Module.safety)
           : site.access.length == 1
@@ -314,7 +494,7 @@ class _GridShellState extends State<GridShell> {
               for (final e in site.events) event(e),
               if (site.events.isEmpty) const Text('Chưa có sự kiện.')
             ]
-          : reports(),
+          : [chartsPage()],
       _ => account()
     };
   }
@@ -397,8 +577,6 @@ class _GridShellState extends State<GridShell> {
           ]),
         for (final e in active.where((e) => site.asset(e.device).module == m))
           event(e),
-        if (trendsFor(site.devices(m)).isNotEmpty)
-          TrendCard(trendsFor(site.devices(m))),
         ModuleOverview(m, site, go),
         heading('Thiết bị'),
         for (final a in site.devices(m)) device(a),
@@ -415,11 +593,18 @@ class _GridShellState extends State<GridShell> {
       ];
   List<Widget> detail(Asset a) => [
         heading(a.name),
+        if (repo is StationsRepository)
+          DeviceTelemetry(
+              key: ValueKey((site.id, a.id)),
+              repository: repo as StationsRepository,
+              stationCode: site.id,
+              deviceId: a.id,
+              deviceType: a.source,
+              refreshVersion: dataRevision),
         Panel(Column(children: [
           Reading('Kết nối', a.source),
           Reading('Trạng thái', a.status),
         ])),
-        if (trendsFor([a]).isNotEmpty) TrendCard(trendsFor([a])),
         if (a.readings.isNotEmpty) Panel(ElectricalReadings(a.readings)),
         OutlinedButton.icon(
             onPressed: () => setState(() {
@@ -449,6 +634,7 @@ class _GridShellState extends State<GridShell> {
   }
 
   List<Widget> events() => [
+        heading('Cảnh báo'),
         Wrap(spacing: 8, children: [
           for (final v in [true, false])
             ChoiceChip(
@@ -457,33 +643,43 @@ class _GridShellState extends State<GridShell> {
                 onSelected: (_) => setState(() => onlyOpen = v))
         ]),
         if ((onlyOpen ? active : site.events).isEmpty)
-          const Text('Không có sự kiện.'),
+          const Text('Không có cảnh báo.'),
         for (final e in onlyOpen ? active : site.events) event(e)
       ];
-  List<Widget> reports() => [
-        EventRing(site),
-        if (trendsFor(site.assets).isNotEmpty)
-          TrendCard(trendsFor(site.assets)),
-        for (final r in site.reports.entries)
-          Panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            heading(r.key),
-            const SizedBox(height: 8),
-            Text(r.value)
-          ])),
-        if (site.reports.isEmpty) const Text('Chưa có báo cáo.'),
-        for (final m in [Module.station, Module.balance, Module.meter])
-          if (site.access.containsKey(m))
-            link(m.title, 'Xem dữ liệu tại trạm', m.icon, () => go(m))
-      ];
+  Widget chartsPage() => repo is StationsRepository
+      ? DeviceChartsPage(
+          key: ValueKey(site.id),
+          site: site,
+          refreshVersion: dataRevision,
+          repository: repo as StationsRepository)
+      : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          heading('Biểu đồ'),
+          for (final asset in site.assets)
+            if (trendsFor([asset]).isNotEmpty) ...[
+              heading(asset.name),
+              TrendCard(trendsFor([asset])),
+            ],
+          if (trendsFor(site.assets).isEmpty)
+            const Text('Chưa có dữ liệu biểu đồ.'),
+        ]);
   List<Widget> account() => [
         const Text('$appName  •  $appVersion'),
-        heading(widget.user?.displayName ?? widget.profile.title),
+        if (repo is StationsRepository) avatar(),
+        heading(profile?['displayName'] as String? ??
+            widget.user?.displayName ??
+            widget.profile.title),
+        if (profile?['username'] != null) Text(profile!['username'].toString()),
+        if (profileError != null) ...[
+          Text(profileError!),
+          TextButton(
+              onPressed: loadProfile, child: const Text('Tải lại hồ sơ')),
+        ],
         SwitchListTile(
             title: const Text('Giao diện tối'),
             value: dark,
             onChanged: (v) => setState(() => dark = v)),
         heading('Quyền tại trạm'),
-        for (final m in site.access.keys)
+        for (final m in (hasSite ? site.access.keys : <Module>[]))
           line(
               m.title,
               [
@@ -499,10 +695,7 @@ class _GridShellState extends State<GridShell> {
                       builder: (_) => AppShellScreen(user: widget.user!))),
               child: const Text('Mở giao diện AFDD cũ')),
         OutlinedButton(
-            onPressed: () => Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const RoleSelectorScreen()),
-                (_) => false),
+            onPressed: logout,
             child: Text(widget.user == null ? 'Đổi hồ sơ mẫu' : 'Đăng xuất'))
       ];
 }
