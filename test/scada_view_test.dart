@@ -94,9 +94,41 @@ void main() {
                     ]))))));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(Tab, 'Khoang hạ thế'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Chất lượng điện năng'), findsNothing);
     expect(find.text('237.300'), findsOneWidget);
     expect(find.text('Có cảnh báo'), findsOneWidget);
     expect(find.text('Ngăn máy cắt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('station without valid bay readings hides bay tabs',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child:
+                    ScadaView(deviceType: 'MBA', includeBays: true, readings: [
+      DeviceReading('5000', '', '230', ''),
+      DeviceReading('3101', '', '—', ''),
+      DeviceReading('3408', '', '', '')
+    ])))));
+    expect(find.text('230.000'), findsOneWidget);
+    expect(find.textContaining('Ngăn '), findsNothing);
+  });
+  testWidgets('three status icons per row on narrow screens', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SizedBox(
+                width: 300,
+                child: SingleChildScrollView(
+                    child: ScadaView(
+                        deviceType: 'RMU',
+                        readings: [DeviceReading('3301', '', '0', '')]))))));
+    final icons = find.byIcon(Icons.help_outline);
+    expect(icons, findsNWidgets(5));
+    double y(int index) => tester.getCenter(icons.at(index)).dy;
+    expect(y(2), y(0));
+    expect(y(3), greaterThan(y(2)));
+    expect(y(4), y(3));
     expect(tester.takeException(), isNull);
   });
   testWidgets('bay tabs switch visible data', (tester) async {
@@ -106,6 +138,8 @@ void main() {
                 child: ScadaView(deviceType: 'RMU', readings: [
       DeviceReading('3101', '', '1', ''),
       DeviceReading('3120', '', '0', ''),
+      DeviceReading('3408', '', '123', ''),
+      DeviceReading('3400', '', '1.23', ''),
     ])))));
     await tester.pumpAndSettle();
     expect(find.text('Dao cắt tải'), findsOneWidget);
@@ -115,6 +149,9 @@ void main() {
     expect(find.text('Dao cắt tải'), findsNothing);
     expect(find.text('Máy cắt'), findsOneWidget);
     expect(find.text('CLOSE'), findsOneWidget);
+    expect(find.byIcon(Icons.toggle_on), findsOneWidget);
+    expect(find.text('123.000'), findsOneWidget);
+    expect(find.text('1.230'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

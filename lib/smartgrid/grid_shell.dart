@@ -600,6 +600,12 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
               stationCode: site.id,
               deviceId: a.id,
               deviceType: a.source,
+              rmuId: a.source.toUpperCase() == 'MBA'
+                  ? site.assets
+                      .where((item) => item.source.toUpperCase() == 'RMU')
+                      .singleOrNull
+                      ?.id
+                  : null,
               refreshVersion: dataRevision),
         Panel(Column(children: [
           Reading('Kết nối', a.source),

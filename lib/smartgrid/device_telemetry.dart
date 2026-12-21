@@ -6,6 +6,7 @@ import 'stations_repository.dart';
 
 class DeviceTelemetry extends StatefulWidget {
   final StationsRepository repository;
+  final String? rmuId;
   final bool chartsOnly;
   final int refreshVersion;
   final String stationCode, deviceId, deviceType;
@@ -14,6 +15,7 @@ class DeviceTelemetry extends StatefulWidget {
       required this.repository,
       required this.stationCode,
       required this.deviceId,
+      this.rmuId,
       this.deviceType = '',
       this.chartsOnly = false,
       this.refreshVersion = 0});
@@ -43,8 +45,11 @@ class _DeviceTelemetryState extends State<DeviceTelemetry> {
       if (reset) readings = null;
     });
     try {
-      final result = await widget.repository
-          .loadDeviceData(widget.stationCode, widget.deviceId);
+      final result = widget.rmuId != null
+          ? await widget.repository.loadSnapshot(
+              widget.stationCode, widget.deviceId, rmuId: widget.rmuId)
+          : await widget.repository
+              .loadDeviceData(widget.stationCode, widget.deviceId);
       if (!mounted || version != requestVersion) return;
       setState(() {
         readings = result;
@@ -71,7 +76,8 @@ class _DeviceTelemetryState extends State<DeviceTelemetry> {
   @override
   void didUpdateWidget(covariant DeviceTelemetry oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final changedDevice = oldWidget.stationCode != widget.stationCode ||
+    final changedDevice = oldWidget.rmuId != widget.rmuId ||
+        oldWidget.stationCode != widget.stationCode ||
         oldWidget.deviceId != widget.deviceId ||
         oldWidget.repository != widget.repository;
     if (changedDevice || oldWidget.refreshVersion != widget.refreshVersion) {
@@ -96,7 +102,9 @@ class _DeviceTelemetryState extends State<DeviceTelemetry> {
                   ? ScadaCharts(
                       readings: readings!, deviceType: widget.deviceType)
                   : ScadaView(
-                      readings: readings!, deviceType: widget.deviceType)
+                      includeBays: widget.rmuId != null,
+                      readings: readings!,
+                      deviceType: widget.deviceType)
         else if (loading)
           const Padding(
               padding: EdgeInsets.all(16),

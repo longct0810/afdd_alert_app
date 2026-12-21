@@ -4,7 +4,7 @@ import 'electrical.dart';
 import 'stations_repository.dart';
 
 class ScadaPoint {
-  final int ioa;
+  final int? ioa;
   final String label;
   final Map<int, String>? states;
   const ScadaPoint(this.ioa, this.label, [this.states]);
@@ -115,11 +115,21 @@ List<ScadaSection> scadaSections(String type,
               const {0: 'REMOTE', 1: 'LOCAL'})
         ],
         [ScadaPoint(incoming ? 3101 : 3106, 'Dao cắt tải', switchStates)],
-        if (incoming) [const ScadaPoint(3100, 'SF6', alarmStates)],
+        [ScadaPoint(incoming ? 3100 : null, 'SF6', alarmStates)],
         [ScadaPoint(incoming ? 3105 : 3111, 'Sự cố cáp', alarmStates)],
         [ScadaPoint(incoming ? 3103 : 3108, 'Dao tiếp địa', switchStates)],
       ]));
-      if (incoming) {
+      if (!incoming) {
+        sections.add(const ScadaSection(
+            'Đo lường LBS 2',
+            ['Pha', 'I (A)', 'T (°C)'],
+            [
+              [ScadaPoint(null, 'A'), ScadaPoint(null, 'A')],
+              [ScadaPoint(null, 'B'), ScadaPoint(null, 'B')],
+              [ScadaPoint(null, 'C'), ScadaPoint(null, 'C')]
+            ],
+            tab: 'Ngăn LBS 2'));
+      } else {
         sections.add(const ScadaSection('Đo lường LBS 1', [
           'Pha',
           'I (A)',
@@ -137,6 +147,10 @@ List<ScadaSection> scadaSections(String type,
         'Trạng thái'
       ], [
         [ScadaPoint(3112, 'Dao tải', switchStates)],
+        [ScadaPoint(null, 'Sự cố cáp', alarmStates)],
+        [
+          ScadaPoint(null, 'Sấy', {0: 'Tắt', 1: 'Bật'})
+        ],
         [ScadaPoint(3114, 'Tiếp địa', switchStates)],
         [ScadaPoint(3116, 'Cầu chì', alarmStates)]
       ]),
@@ -273,8 +287,12 @@ String scadaTab(String title) => switch (title) {
 class ScadaView extends StatefulWidget {
   final List<DeviceReading> readings;
   final String deviceType;
+  final bool includeBays;
   const ScadaView(
-      {super.key, required this.readings, required this.deviceType});
+      {super.key,
+      this.includeBays = false,
+      required this.readings,
+      required this.deviceType});
 
   @override
   State<ScadaView> createState() => _ScadaViewState();
@@ -286,13 +304,27 @@ class _ScadaViewState extends State<ScadaView> {
   Widget build(BuildContext context) {
     final readings = widget.readings;
     final deviceType = widget.deviceType;
-    final values = {for (final r in readings) int.tryParse(r.ioa): r};
+    final values = {
+      for (final r in readings)
+        if (int.tryParse(r.ioa) != null) int.parse(r.ioa): r
+    };
     final sections = scadaSections(deviceType, readings);
-    // Hide unrelated panels when the selected device supplies only a subset.
-    final visible = sections
-        .where((s) =>
-            s.rows.expand((r) => r).any((p) => values.containsKey(p.ioa)))
-        .toList();
+    if (widget.includeBays) sections.addAll(scadaSections('RMU'));
+
+    // Show both status and measurement panels when the bay has a valid point.
+    final activeBays = <String>{
+      for (final section in sections)
+        if (section.rows
+            .expand((row) => row)
+            .any((p) => scadaValue(p, values[p.ioa]) != '—'))
+          section.tab ?? scadaTab(section.title)
+    };
+    final visible = sections.where((s) {
+      final tab = s.tab ?? scadaTab(s.title);
+      if (tab.startsWith('Ngăn ')) return activeBays.contains(tab);
+      return s.title != 'THD điện áp & dòng điện' &&
+          s.rows.expand((r) => r).any((p) => values.containsKey(p.ioa));
+    }).toList();
     final tabs =
         visible.map((s) => (s.tab ?? scadaTab(s.title))).toSet().toList();
     if (!tabs.contains(selectedTab)) selectedTab = tabs.firstOrNull;
@@ -322,58 +354,74 @@ class _ScadaViewState extends State<ScadaView> {
                 Expanded(child: heading(section.title))
               ]),
               const SizedBox(height: 12),
-              LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                          constraints:
-                              BoxConstraints(minWidth: constraints.maxWidth),
-                          child: DataTable(
-                              horizontalMargin: 0,
-                              columnSpacing: 16,
-                              headingRowHeight: 36,
-                              dataRowMinHeight: 44,
-                              dataRowMaxHeight: 60,
-                              columns: [
-                                for (final col in section.columns)
-                                  DataColumn(
-                                      label: Text(col,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall))
-                              ],
-                              rows: [
-                                for (final row in section.rows)
-                                  DataRow(cells: [
-                                    DataCell(Text(row.first.label,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color:
-                                                phaseColors[row.first.label]))),
-                                    for (final point in row)
-                                      DataCell(Tooltip(
-                                          message:
-                                              'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
-                                          child: Text(
-                                              scadaValue(
-                                                  point, values[point.ioa]),
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: point.states != null
-                                                      ? scadaValue(
-                                                                  point,
-                                                                  values[point
-                                                                      .ioa]) ==
-                                                              'Có cảnh báo'
-                                                          ? Colors.red
-                                                          : null
-                                                      : phaseColors[
-                                                          point.label],
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures()
-                                                  ]))))
-                                  ])
-                              ])))),
+              if (section.rows.first.first.states != null)
+                for (var start = 0; start < section.rows.length; start += 3)
+                  Padding(
+                      padding: EdgeInsets.only(top: start == 0 ? 0 : 12),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final row in section.rows.skip(start).take(3))
+                              Expanded(
+                                  child: _status(context, row.first,
+                                      values[row.first.ioa])),
+                            if (section.rows.length - start < 3)
+                              Spacer(flex: 3 - (section.rows.length - start)),
+                          ]))
+              else
+                LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                            constraints:
+                                BoxConstraints(minWidth: constraints.maxWidth),
+                            child: DataTable(
+                                horizontalMargin: 0,
+                                columnSpacing: 16,
+                                headingRowHeight: 36,
+                                dataRowMinHeight: 44,
+                                dataRowMaxHeight: 60,
+                                columns: [
+                                  for (final col in section.columns)
+                                    DataColumn(
+                                        label: Text(col,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall))
+                                ],
+                                rows: [
+                                  for (final row in section.rows)
+                                    DataRow(cells: [
+                                      DataCell(Text(row.first.label,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              color: phaseColors[
+                                                  row.first.label]))),
+                                      for (final point in row)
+                                        DataCell(Tooltip(
+                                            message: point.ioa == null
+                                                ? 'Chưa cấu hình IOA'
+                                                : 'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
+                                            child: Text(
+                                                scadaValue(
+                                                    point, values[point.ioa]),
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: point.states != null
+                                                        ? scadaValue(
+                                                                    point,
+                                                                    values[point
+                                                                        .ioa]) ==
+                                                                'Có cảnh báo'
+                                                            ? Colors.red
+                                                            : null
+                                                        : phaseColors[point.label],
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures()
+                                                    ]))))
+                                    ])
+                                ])))),
               if (section.rows
                   .expand((r) => r)
                   .any((p) => values[p.ioa]?.time.isNotEmpty ?? false))
@@ -399,4 +447,34 @@ class _ScadaViewState extends State<ScadaView> {
           ])
     ]);
   }
+}
+
+Widget _status(BuildContext context, ScadaPoint point, DeviceReading? reading) {
+  final value = scadaValue(point, reading);
+  final (icon, color) = switch (value) {
+    'Có cảnh báo' => (Icons.warning_rounded, Colors.red),
+    'Bình thường' => (Icons.check_circle, Colors.green),
+    'OPEN' => (Icons.toggle_off, Colors.green),
+    'CLOSE' => (Icons.toggle_on, Colors.red),
+    'REMOTE' => (Icons.settings_remote, Colors.blue),
+    'LOCAL' => (Icons.touch_app, Colors.orange),
+    'Tích năng' => (Icons.battery_full, Colors.green),
+    'Hết' => (Icons.battery_alert, Colors.orange),
+    'ON' || 'Bật' => (Icons.power_settings_new, Colors.green),
+    'OFF' || 'Tắt' => (Icons.power_settings_new, Colors.grey),
+    _ => (Icons.help_outline, Colors.grey)
+  };
+  return Tooltip(
+      message: point.ioa == null
+          ? 'Chưa cấu hình IOA'
+          : 'IOA ${point.ioa} • ${reading?.time ?? "Chưa có dữ liệu"}',
+      child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(children: [
+            Icon(icon, size: 32, color: color),
+            Text(point.label, textAlign: TextAlign.center),
+            Text(value == '—' ? 'Chưa rõ' : value,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall)
+          ])));
 }

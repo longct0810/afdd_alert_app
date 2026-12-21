@@ -61,8 +61,11 @@ class StationsRepository implements GridRepository {
   Future<Map<String, dynamic>> get(String path) async =>
       await _request(path) as Map<String, dynamic>;
 
-  Future<List<DeviceReading>> loadDeviceData(
-      String code, String deviceId) async {
+  Future<List<DeviceReading>> loadDeviceData(String code, String deviceId) =>
+      loadSnapshot(code, deviceId);
+
+  Future<List<DeviceReading>> loadSnapshot(String code, String deviceId,
+      {String? rmuId}) async {
     final data =
         await _request('/api/sodomotsoi/getData', body: {'code': code});
     if (data is! List) {
@@ -70,13 +73,18 @@ class StationsRepository implements GridRepository {
     }
     final readings = <String, DeviceReading>{};
     for (final row in data) {
-      if (row is! List ||
-          row.length < 5 ||
-          row[1]?.toString() != deviceId ||
-          row[2] == null) {
+      if (row is! List || row.length < 5 || row[2] == null) {
         continue;
       }
       final ioa = row[2].toString();
+      final address = int.tryParse(ioa);
+      final bay = rmuId != null &&
+          address != null &&
+          ((address >= 3100 && address <= 3128) ||
+              (address >= 3301 && address <= 3307) ||
+              (address >= 3400 && address <= 3414));
+      // getData column 0 is ioa_ten, not the device type.
+      if (row[1]?.toString().trim() != (bay ? rmuId : deviceId)) continue;
       final name = row.length > 6 ? row[6]?.toString().trim() : null;
       // getData already applies ioa_scale on the server.
       readings[ioa] = DeviceReading(
@@ -129,20 +137,28 @@ class StationsRepository implements GridRepository {
           'Dòng $phase':
               reading((summary?['currents'] as List?)?.elementAtOrNull(i), 'A'),
       };
+      final code = s['code'].toString().trim();
       final assets = (s['devices'] as List)
           .cast<Map<String, dynamic>>()
+          .where((d) {
+            final owner = d['code']?.toString().trim();
+            final type = d['loaithietbi'].toString().trim().toUpperCase();
+            // SMARTGRID identifies bay sources by both station code and device ID.
+            if (owner == null && type != 'RMU' && type != 'AIO') return true;
+            return owner == code && code.isNotEmpty;
+          })
           .map((d) => Asset(
-              d['id_thietbi'].toString(),
+              d['id_thietbi'].toString().trim(),
               d['name'].toString(),
               Module.station,
-              d['loaithietbi'].toString(),
+              d['loaithietbi'].toString().trim().toUpperCase(),
               label, const {}, const []))
           .toList();
       final alarms = stale
           ? <String>[]
           : (summary?['alarms'] as List? ?? []).cast<String>();
       return Site(
-          s['code'].toString(),
+          code,
           s['name'].toString(),
           lastSeen is num
               ? '$label • ${DateTime.fromMillisecondsSinceEpoch(lastSeen.toInt()).toLocal()}'

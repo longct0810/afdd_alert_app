@@ -63,6 +63,54 @@ void main() {
     expect(paths.toSet(),
         {'/api/account/me', '/api/stations', '/api/stations/overview'});
   });
+  test('only the owning station can use the RMU in a mixed directory',
+      () async {
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/getData')) {
+        return http.Response(
+            jsonEncode([
+              ['Ia', 88, 3408, 17, ''],
+              ['Ia', 99, 3408, 55, ''],
+              ['UA', 42, 5000, 230, '']
+            ]),
+            200);
+      }
+      return http.Response(
+          jsonEncode({
+            'stations': [
+              for (final code in ['001', '002'])
+                {
+                  'code': code,
+                  'name': code,
+                  'devices': [
+                    {
+                      'code': '001',
+                      'id_thietbi': '42',
+                      'name': 'MBA',
+                      'loaithietbi': 'MBA'
+                    },
+                    {
+                      'code': '002',
+                      'id_thietbi': '88',
+                      'name': 'RMU',
+                      'loaithietbi': 'RMU'
+                    },
+                  ]
+                }
+            ]
+          }),
+          200);
+    }));
+    final sites = await repo.load();
+    expect(sites.first.assets.single.id, '42');
+    expect(sites.last.assets.single.id, '88');
+    final first =
+        await repo.loadDeviceData(sites.first.id, sites.first.assets.single.id);
+    final second =
+        await repo.loadDeviceData(sites.last.id, sites.last.assets.single.id);
+    expect(first.single.ioa, '5000');
+    expect(second.single.value, '17');
+  });
   test(
       'getData posts station code with JWT and filters device without rescaling',
       () async {
@@ -76,12 +124,17 @@ void main() {
             ['MBA', 42, 100, 22.5, '21/12/2026 10:00:00', 0.1, 'Nhiệt độ'],
             ['MBA', 99, 100, 999, '', 1, 'Thiết bị khác'],
             ['MBA', 42, 101, null, '', 1],
+            ['Ia', 88, 3408, 12.34, '', 0.01],
+            ['RMU', 99, 3408, 999, '', 1],
+            ['RMU', 88, 100, 999, '', 1],
             ['invalid'],
           ]),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'});
     }));
     final rows = await repo.loadDeviceData('001', '42');
+    final combined = await repo.loadSnapshot('001', '42', rmuId: '88');
+    expect(combined.map((r) => r.value), ['22.5', '—', '12.34']);
     expect(rows.length, 2);
     expect(rows.first.name, 'Nhiệt độ');
     expect(rows.first.value, '22.5');

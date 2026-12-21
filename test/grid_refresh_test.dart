@@ -29,7 +29,7 @@ class RefreshRepository extends StationsRepository {
       ];
   List<DeviceReading> readings() => const [
         DeviceReading('5000', '', '230', ''),
-        DeviceReading('5200', '', '0.9', ''),
+        DeviceReading('5073', '', '0.9', ''),
       ];
   @override
   Future<Map<String, dynamic>> loadProfile() async => {};
@@ -53,7 +53,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('MBA device'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(Tab, 'Chất lượng điện năng'));
+    await tester.tap(find.widgetWithText(Tab, 'Khoang hạ thế'));
     await tester.pumpAndSettle();
     final viewState = tester.state(find.byType(ScadaView));
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
@@ -69,12 +69,12 @@ void main() {
     await tester.pump();
     expect(repo.deviceCalls, 2);
     expect(tester.state(find.byType(ScadaView)), same(viewState));
-    expect(find.text('THD điện áp & dòng điện'), findsOneWidget);
+    expect(find.text('230.000'), findsOneWidget);
     expect(scroll.position.pixels, offset);
     repo.nextReadings!.completeError(StateError('Network unavailable'));
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(ScadaView)), same(viewState));
-    expect(find.text('THD điện áp & dòng điện'), findsOneWidget);
+    expect(find.text('230.000'), findsOneWidget);
     expect(find.textContaining('Đang hiển thị bản ghi trước'), findsOneWidget);
     repo.nextSites = Completer<List<Site>>();
     repo.nextReadings = Completer<List<DeviceReading>>();
@@ -84,12 +84,12 @@ void main() {
     await tester.pump();
     repo.nextReadings!.complete(const [
       DeviceReading('5000', '', '231', ''),
-      DeviceReading('5200', '', '1.2', ''),
+      DeviceReading('5073', '', '1.2', ''),
     ]);
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(ScadaView)), same(viewState));
-    expect(find.text('1.200'), findsOneWidget);
-    expect(find.text('0.900'), findsNothing);
+    expect(find.text('231.000'), findsOneWidget);
+    expect(find.text('230.000'), findsNothing);
     expect(scroll.position.pixels, offset);
     repo.nextSites = Completer<List<Site>>();
     await tester.pump(const Duration(seconds: 30));
