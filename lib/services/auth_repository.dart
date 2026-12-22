@@ -29,7 +29,7 @@ enum MobileAccountType {
   allBranches(-1, 'Quản lý toàn bộ 6 nhánh'),
   stationTechnician(0, 'Kỹ thuật trạm'),
   ami(1, 'AMI'),
-  dreamHome(2, 'DreaHome');
+  dreamHome(2, 'Dreamhome');
 
   final int code;
   final String label;

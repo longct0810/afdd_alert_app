@@ -1,5 +1,9 @@
+import '../dreamhome/screen.dart';
+import '../dreamhome/repository.dart';
+import '../afdd_mqtt/afdd_mqtt_screen.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dreamhome_pages.dart';
 import 'stations_repository.dart';
 import 'device_telemetry.dart';
 import 'scada_charts.dart';
@@ -42,7 +46,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (repo is StationsRepository) {
+    if (!home && repo is StationsRepository) {
       loadProfile();
       refreshTimer =
           Timer.periodic(const Duration(seconds: 30), (_) => refresh());
@@ -127,7 +131,9 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && repo is StationsRepository) {
+    if (!home &&
+        state == AppLifecycleState.resumed &&
+        repo is StationsRepository) {
       refresh();
     }
   }
@@ -162,6 +168,15 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   }
 
   late final repo = widget.repository ?? MockGridRepository(widget.profile);
+  late final HomeRepository homeRepository = repo is MockGridRepository
+      ? DemoHomeRepository()
+      : ApiHomeRepository(widget.user ?? (repo as StationsRepository).user,
+          baseUrl: repo is StationsRepository
+              ? (repo as StationsRepository).baseUrl
+              : SmartGridAuthRepository.baseUrl,
+          client: repo is StationsRepository
+              ? (repo as StationsRepository).client
+              : null);
   late Future<List<Site>> pending = repo.load();
   int tab = 0, index = 0;
   bool dark = false, onlyOpen = true, pinnedOnly = false;
@@ -181,12 +196,14 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   final requests = <(String, String), String>{};
   late Site site;
   bool hasSite = false;
-  bool get home => widget.profile == Profile.home;
+  bool get home => widget.user != null
+      ? widget.user!.accountType == MobileAccountType.dreamHome
+      : widget.profile == Profile.home;
   bool get demo => repo is MockGridRepository;
   List<Incident> get active =>
       site.events.where((e) => e.stage != Stage.closed).toList();
   List<String> get labels => home
-      ? ['Nhà', 'Điện năng', 'Cảnh báo', 'Nhật ký', 'Cá nhân']
+      ? ['Nhà', 'Thiết bị', 'Cảnh báo', 'Điện năng', 'Cá nhân']
       : ['Tổng quan', 'Hệ thống', 'Cảnh báo', 'Biểu đồ', 'Cá nhân'];
   void go(Object item) => setState(() => path.add(item));
   void reset(int t) {
@@ -221,8 +238,13 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       };
   @override
   Widget build(BuildContext context) {
+    if (widget.user?.accountType == MobileAccountType.dreamHome) {
+      return AfddMqttScreen(user: widget.user!);
+    }
+    if (home)
+      return DreamhomeScreen(repository: homeRepository, user: widget.user);
     final scheme = ColorScheme.fromSeed(
-            seedColor: const Color(0xff278ded),
+            seedColor: home ? const Color(0xff126b64) : const Color(0xff278ded),
             brightness: dark ? Brightness.dark : Brightness.light)
         .copyWith(
             surface: dark ? const Color(0xff091424) : const Color(0xffeff5ff),
@@ -261,7 +283,8 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
               }
               if (currentSites == null || currentSites.isEmpty) {
                 return Scaffold(
-                    appBar: AppBar(title: const Text('SmartGrid')),
+                    appBar:
+                        AppBar(title: Text(home ? 'Dreamhome' : 'SmartGrid')),
                     body:
                         ListView(padding: const EdgeInsets.all(24), children: [
                       ...account(),
@@ -301,7 +324,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                           title: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(path.isEmpty && tab == 0
-                                  ? (home ? 'Dream Home' : appName)
+                                  ? (home ? 'Dreamhome' : appName)
                                   : title)),
                           actions: [
                             if (!demo)
@@ -367,12 +390,14 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                                       StationStrip(
                                           sites,
                                           index,
-                                          widget.profile.title,
+                                          home
+                                              ? 'Điểm cấp điện của tôi'
+                                              : widget.profile.title,
                                           (i) => setState(() {
                                                 index = i;
                                                 reset(tab);
                                               }),
-                                          sites.length > 1 && tab == 0
+                                          sites.length > 1 && tab == 0 && !home
                                               ? () => area(context, sites)
                                               : null)
                                     else
@@ -427,11 +452,11 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                                           icon: Icon([
                                             Icons.dashboard_outlined,
                                             home
-                                                ? Icons.bolt
+                                                ? Icons.electrical_services
                                                 : Icons.hub_outlined,
                                             Icons.notifications_active_outlined,
                                             home
-                                                ? Icons.history
+                                                ? Icons.bar_chart
                                                 : Icons.show_chart,
                                             Icons.person_outline
                                           ][i]),
@@ -463,6 +488,26 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     }
     if (item is Asset) return detail(item);
     if (item is Module) return module(item);
+    if (home) {
+      final pages = DreamhomePages(
+          site: site,
+          name: profile?['displayName'] as String? ??
+              widget.user?.displayName ??
+              'bạn',
+          device: device,
+          select: select);
+      return switch (tab) {
+        0 => pages.overview(),
+        1 => [heading('Thiết bị của tôi'), ...pages.devices()],
+        2 => [...pages.alerts(), ...events()],
+        3 => [
+            heading('Điện năng'),
+            const Text('Chọn thiết bị để xem số đo điện và biểu đồ hiện có.'),
+            chartsPage()
+          ],
+        _ => account(),
+      };
+    }
     return switch (tab) {
       0 when repo is StationsRepository => [
           heading('Tổng quan trạm'),
@@ -684,7 +729,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
             title: const Text('Giao diện tối'),
             value: dark,
             onChanged: (v) => setState(() => dark = v)),
-        heading('Quyền tại trạm'),
+        heading(home ? 'Phạm vi dữ liệu của tôi' : 'Quyền tại trạm'),
         for (final m in (hasSite ? site.access.keys : <Module>[]))
           line(
               m.title,

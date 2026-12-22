@@ -8,12 +8,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:afdd_alert_app/smartgrid/mock_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:afdd_alert_app/main.dart';
 import 'package:afdd_alert_app/screens/login_screen.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 
 void main() {
+  setUpAll(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('login opens without requesting a client-selected role',
       (WidgetTester tester) async {
     await tester.pumpWidget(const AfddAlertApp());
@@ -50,15 +55,12 @@ void main() {
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Dream Home'), findsOneWidget);
-    await _openLegacy(tester);
-    expect(find.text('Trang chủ'), findsOneWidget);
-    expect(find.text('Nhật ký'), findsOneWidget);
-    expect(find.text('Tài khoản'), findsOneWidget);
-
-    await tester.tap(find.text('Nhật ký'));
+    expect(find.text('Dreamhome'), findsOneWidget);
+    expect(find.text('Giám sát AFDD'), findsOneWidget);
+    expect(find.text('Thiết bị'), findsOneWidget);
+    await tester.tap(find.text('Cảnh báo'));
     await tester.pumpAndSettle();
-    expect(find.text('Nhật ký an toàn & Sự cố'), findsOneWidget);
+    expect(find.text('Cảnh báo hiện tại'), findsOneWidget);
   });
 
   testWidgets('station technician login opens its scoped destinations',
