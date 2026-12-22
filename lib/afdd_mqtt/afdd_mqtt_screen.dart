@@ -152,10 +152,12 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
                 () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
         }
       }
-    } catch (exception) {
+    } on MissingAfddConfiguration {
       if (mounted)
-        setState(
-            () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
+        setState(() => error = 'Bản cài đặt thiếu cấu hình kết nối thiết bị.');
+    } catch (_) {
+      if (mounted)
+        setState(() => error = 'Không thể kết nối. Kiểm tra mạng và thử lại.');
     } finally {
       if (mounted) setState(() => connecting = false);
     }

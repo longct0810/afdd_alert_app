@@ -51,6 +51,7 @@ unlinked_spec.ds
 .widget_preview/
 
 # Android related
+/android/app/src/debug/assets/flutter_assets/afdd.local.json
 **/android/**/gradle-wrapper.jar
 .gradle/
 **/android/captures/

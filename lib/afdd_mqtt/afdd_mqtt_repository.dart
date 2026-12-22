@@ -1,9 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:mqtt_client/mqtt_client.dart';
 import 'package:mqtt_client/mqtt_server_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class MissingAfddConfiguration implements Exception {
+  const MissingAfddConfiguration();
+}
 
 class AfddMqttConfig {
   static const host = 'iot.infras.com.vn';
@@ -172,9 +178,26 @@ class MqttTcpAfddConnection implements AfddMqttConnection {
   @override
   Future<void> connect() async {
     if (_closed) throw StateError('MQTT connection đã được đóng.');
-    if (username.trim().isEmpty || password.isEmpty) {
-      throw StateError(
-          'Thiếu cấu hình AFDD_MQTT_USERNAME hoặc AFDD_MQTT_PASSWORD.');
+    var login = username;
+    var secret = password;
+    // Flutter run on Android uses the local debug asset unless defines are supplied.
+    if (kDebugMode &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        login.isEmpty &&
+        secret.isEmpty) {
+      try {
+        final config =
+            jsonDecode(await rootBundle.loadString('afdd.local.json'));
+        login = config['AFDD_MQTT_USERNAME'] as String;
+        secret = config['AFDD_MQTT_PASSWORD'] as String;
+      } catch (_) {
+        throw const MissingAfddConfiguration();
+      }
+      if (_closed) return;
+    }
+    if (login.trim().isEmpty || secret.isEmpty) {
+      throw const MissingAfddConfiguration();
     }
     if (_client?.connectionStatus?.state == MqttConnectionState.connected) {
       return;
@@ -202,7 +225,7 @@ class MqttTcpAfddConnection implements AfddMqttConnection {
 
     _client = client;
     try {
-      final status = await client.connect(username, password);
+      final status = await client.connect(login, secret);
       if (_closed) {
         client.disconnect();
         return;
