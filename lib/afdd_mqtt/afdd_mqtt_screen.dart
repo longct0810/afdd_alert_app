@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/role_selector_screen.dart';
 import '../services/auth_repository.dart';
+import 'afdd_add_device_dialog.dart';
+import 'afdd_breaker_icon.dart';
 import 'afdd_mqtt_repository.dart';
 
 const _afddTeal = Color(0xff126b64);
+const _deviceOfflineAfter = Duration(minutes: 3);
 
 class AfddMqttScreen extends StatefulWidget {
   final AuthUser user;
@@ -31,9 +34,11 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
   final List<AfddDevice> devices = [];
   final Map<String, AfddTelemetry> latest = {};
   final Map<String, AfddArcStatus> statuses = {};
+  final Map<String, DateTime> lastMessageAt = {};
   final Set<String> subscribedTopics = {};
   StreamSubscription<AfddMqttPacket>? messageSubscription;
   StreamSubscription<AfddMqttConnectionState>? connectionSubscription;
+  Timer? staleStatusTimer;
   AfddMqttConnectionState connectionState =
       AfddMqttConnectionState.disconnected;
   String? error;
@@ -52,6 +57,9 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
     connectionSubscription = repository.connectionStates.listen((state) {
       if (mounted) setState(() => connectionState = state);
     });
+    staleStatusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
     unawaited(_initialize());
   }
 
@@ -59,6 +67,7 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
   void dispose() {
     messageSubscription?.cancel();
     connectionSubscription?.cancel();
+    staleStatusTimer?.cancel();
     repository.close();
     super.dispose();
   }
@@ -118,6 +127,7 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
       }
       setState(() {
         latest[device.key] = telemetry;
+        lastMessageAt[device.key] = DateTime.now();
         final nextStatus = telemetry.arcStatus;
         if (nextStatus != null) statuses[device.key] = nextStatus;
         error = null;
@@ -128,62 +138,18 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
   }
 
   Future<void> _addDevice() async {
-    final formKey = GlobalKey<FormState>();
-    final imeiController = TextEditingController();
-    final idController = TextEditingController();
-    final result = await showDialog<(String, String)>(
+    final result = await showDialog<AfddRegistration>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Khai báo thiết bị AFDD'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: imeiController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'IMEI'),
-                validator: _validateDigits,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: idController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'ID thiết bị / số công tơ'),
-                validator: _validateDigits,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                  'Ứng dụng sẽ đăng ký topic HES/AMI/{IMEI}/{ID thiết bị}.'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              Navigator.pop(
-                dialogContext,
-                (imeiController.text.trim(), idController.text.trim()),
-              );
-            },
-            child: const Text('Đăng ký'),
-          ),
-        ],
-      ),
+      builder: (_) => const AddAfddDeviceDialog(),
     );
-    imeiController.dispose();
-    idController.dispose();
     if (result == null || !mounted) return;
 
     try {
-      final device = await repository.registerDevice(result.$1, result.$2);
+      final device = await repository.registerDevice(
+        result.imei,
+        result.deviceId,
+        location: result.location,
+      );
       if (!mounted) return;
       setState(() {
         devices.add(device);
@@ -202,25 +168,24 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
     }
   }
 
-  String? _validateDigits(String? value) {
-    if (value == null || value.trim().isEmpty) return 'Vui lòng nhập giá trị';
-    if (!RegExp(r'^\d+$').hasMatch(value.trim())) {
-      return 'Chỉ nhập chuỗi số';
-    }
-    return null;
-  }
-
   String _status(AfddDevice device) => switch (statuses[device.key]) {
         AfddArcStatus.arcing => 'Phát hiện phóng hồ quang',
         AfddArcStatus.normal => 'Không phát hiện phóng hồ quang',
         _ => 'Chưa có dữ liệu',
       };
 
-  Color _statusColor(AfddDevice device) => switch (statuses[device.key]) {
-        AfddArcStatus.arcing => Colors.red,
-        AfddArcStatus.normal => _afddTeal,
-        _ => Colors.blueGrey,
-      };
+  bool _isOnline(AfddDevice device) {
+    final receivedAt = lastMessageAt[device.key];
+    return connectionState == AfddMqttConnectionState.connected &&
+        receivedAt != null &&
+        DateTime.now().difference(receivedAt) <= _deviceOfflineAfter;
+  }
+
+  String _connectionLabel(AfddDevice device) {
+    if (_isOnline(device)) return 'Đang kết nối';
+    if (lastMessageAt[device.key] == null) return 'Chưa nhận dữ liệu';
+    return 'Mất kết nối';
+  }
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -390,11 +355,14 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
 
   Widget _deviceCard(AfddDevice device) => Card(
         child: ListTile(
-          leading: Icon(Icons.shield_outlined, color: _statusColor(device)),
+          leading: AfddBreakerIcon(
+            online: _isOnline(device),
+            status: statuses[device.key] ?? AfddArcStatus.unknown,
+          ),
           title: Text('AFDD ${device.deviceId}'),
           subtitle: Text(
-            '${_status(device)}\n'
-            'IMEI: ${device.imei}\n'
+            '${_status(device)} · ${_connectionLabel(device)}\n'
+            '${device.location} · IMEI: ${device.imei}\n'
             'Cập nhật: ${latest[device.key]?.time ?? 'Chưa có dữ liệu'}',
           ),
           isThreeLine: true,
@@ -468,6 +436,8 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('Trạng thái: ${_status(device)}'),
+              Text('Kết nối: ${_connectionLabel(device)}'),
+              Text('Vị trí: ${device.location}'),
               Text('IMEI: ${device.imei}'),
               Text('Topic: ${device.topic}'),
               if (telemetry != null) ...[

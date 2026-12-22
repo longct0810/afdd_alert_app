@@ -16,32 +16,53 @@ class AfddMqttConfig {
 }
 
 class AfddDevice {
+  static const unselectedLocation = 'Chưa chọn vị trí';
+
   final String imei;
   final String deviceId;
+  final String location;
 
-  const AfddDevice({required this.imei, required this.deviceId});
+  const AfddDevice({
+    required this.imei,
+    required this.deviceId,
+    this.location = unselectedLocation,
+  });
 
-  factory AfddDevice.fromInput(String imei, String deviceId) {
+  factory AfddDevice.fromInput(
+    String imei,
+    String deviceId, {
+    String location = unselectedLocation,
+  }) {
     final normalizedImei = imei.trim();
     final normalizedDeviceId = deviceId.trim();
+    final normalizedLocation = location.trim();
     if (!RegExp(r'^\d+$').hasMatch(normalizedImei)) {
       throw const FormatException('IMEI chỉ được chứa chữ số.');
     }
     if (!RegExp(r'^\d+$').hasMatch(normalizedDeviceId)) {
       throw const FormatException('ID thiết bị chỉ được chứa chữ số.');
     }
-    return AfddDevice(imei: normalizedImei, deviceId: normalizedDeviceId);
+    if (normalizedLocation.isEmpty) {
+      throw const FormatException('Vui lòng chọn vị trí lắp đặt.');
+    }
+    return AfddDevice(
+      imei: normalizedImei,
+      deviceId: normalizedDeviceId,
+      location: normalizedLocation,
+    );
   }
 
   factory AfddDevice.fromJson(Map<String, dynamic> json) => AfddDevice(
         imei: json['imei'] as String,
         deviceId: json['deviceId'] as String,
+        location: json['location'] as String? ?? unselectedLocation,
       );
 
   String get topic => 'HES/AMI/$imei/$deviceId';
   String get key => topic;
 
-  Map<String, String> toJson() => {'imei': imei, 'deviceId': deviceId};
+  Map<String, String> toJson() =>
+      {'imei': imei, 'deviceId': deviceId, 'location': location};
 }
 
 enum AfddArcStatus { unknown, arcing, normal }
@@ -138,6 +159,9 @@ class MqttTcpAfddConnection implements AfddMqttConnection {
     required this.password,
   });
 
+  static String clientIdentifier(DateTime timestamp) =>
+      'afdd-${timestamp.microsecondsSinceEpoch.toRadixString(36)}';
+
   @override
   Stream<AfddMqttPacket> get messages => _messages.stream;
 
@@ -159,7 +183,7 @@ class MqttTcpAfddConnection implements AfddMqttConnection {
     _connectionStates.add(AfddMqttConnectionState.connecting);
     final client = MqttServerClient.withPort(
       AfddMqttConfig.host,
-      'afdd-mobile-${DateTime.now().microsecondsSinceEpoch}',
+      clientIdentifier(DateTime.now()),
       AfddMqttConfig.port,
     )
       ..keepAlivePeriod = 30
@@ -315,8 +339,12 @@ class AfddMqttRepository {
   Future<void> subscribeSaved(AfddDevice device) =>
       connection.subscribe(device.topic);
 
-  Future<AfddDevice> registerDevice(String imei, String deviceId) async {
-    final device = AfddDevice.fromInput(imei, deviceId);
+  Future<AfddDevice> registerDevice(
+    String imei,
+    String deviceId, {
+    String location = AfddDevice.unselectedLocation,
+  }) async {
+    final device = AfddDevice.fromInput(imei, deviceId, location: location);
     final devices = await store.load();
     if (devices.any((saved) => saved.key == device.key)) {
       throw const FormatException('Thiết bị này đã được khai báo.');

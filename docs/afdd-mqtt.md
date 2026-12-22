@@ -5,7 +5,9 @@ Với `loaitaikhoan_mb = 2`, ứng dụng mở màn hình AFDD và nhận dữ l
 - Broker: `iot.infras.com.vn:6306`
 - Topic thiết bị: `HES/AMI/{imei}/{id-thiet-bi}`
 - Người dùng nhập IMEI và ID thiết bị dạng số. Thiết bị chỉ được lưu sau khi broker xác nhận đăng ký topic thành công.
+- Khi khai báo, người dùng chọn phòng khách, phòng bếp, phòng ngủ, phòng làm việc, phòng trẻ em, hành lang hoặc nhập vị trí khác. Vị trí được lưu cùng thiết bị trên máy.
 - Danh sách thiết bị được lưu cục bộ; ứng dụng đăng ký lại các topic đó khi kết nối.
+- Icon thiết bị hiển thị chấm xanh khi có dữ liệu MQTT trong 3 phút gần nhất và broker còn kết nối; chấm đỏ khi không có kết nối hoặc dữ liệu đã cũ. Huy hiệu trên icon phân biệt cảnh báo hồ quang, trạng thái bình thường và chưa có dữ liệu.
 
 Thông tin xác thực phải được truyền vào lúc build/run, không ghi vào mã nguồn:
 
