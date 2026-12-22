@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +8,7 @@ import 'afdd_add_device_dialog.dart';
 import 'afdd_breaker_icon.dart';
 import 'afdd_mqtt_repository.dart';
 
-const _afddTeal = Color(0xff126b64);
+const _afddTeal = Color(0xff00796f);
 const _deviceOfflineAfter = Duration(minutes: 3);
 
 class AfddMqttScreen extends StatefulWidget {
@@ -44,6 +43,46 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
   String? error;
   bool connecting = false;
   int tab = 0;
+  final alarms = ValueNotifier<List<AfddDevice>>([]);
+  bool showingAlarm = false;
+
+  Future<void> _showAlarm() async {
+    if (showingAlarm) return;
+    showingAlarm = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => ValueListenableBuilder<List<AfddDevice>>(
+          valueListenable: alarms,
+          builder: (_, active, child) => AlertDialog(
+            scrollable: true,
+            icon: Icon(
+                active.isEmpty ? Icons.check_circle : Icons.warning_rounded,
+                size: 48,
+                color: active.isEmpty ? _afddTeal : Colors.red.shade800),
+            title: Text(active.isEmpty
+                ? 'Cảnh báo đã kết thúc'
+                : 'Phát hiện phóng hồ quang'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final device in active)
+                Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text('${device.location} · AFDD ${device.deviceId}',
+                        style: const TextStyle(fontWeight: FontWeight.bold))),
+            ]),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Đã xem')),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      showingAlarm = false;
+    }
+  }
 
   @override
   void initState() {
@@ -51,7 +90,9 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
     messageSubscription = repository.messages.listen(
       _handleMessage,
       onError: (Object exception) {
-        if (mounted) setState(() => error = exception.toString());
+        if (mounted)
+          setState(
+              () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
       },
     );
     connectionSubscription = repository.connectionStates.listen((state) {
@@ -68,6 +109,7 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
     messageSubscription?.cancel();
     connectionSubscription?.cancel();
     staleStatusTimer?.cancel();
+    alarms.dispose();
     repository.close();
     super.dispose();
   }
@@ -82,7 +124,9 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
           ..addAll(savedDevices);
       });
     } catch (exception) {
-      if (mounted) setState(() => error = exception.toString());
+      if (mounted)
+        setState(
+            () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
       return;
     }
 
@@ -103,11 +147,15 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
           await repository.subscribeSaved(device);
           subscribedTopics.add(device.topic);
         } catch (exception) {
-          if (mounted) setState(() => error = exception.toString());
+          if (mounted)
+            setState(
+                () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
         }
       }
     } catch (exception) {
-      if (mounted) setState(() => error = exception.toString());
+      if (mounted)
+        setState(
+            () => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
     } finally {
       if (mounted) setState(() => connecting = false);
     }
@@ -125,6 +173,7 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
         throw const FormatException(
             'IMEI hoặc số công tơ trong payload không khớp thiết bị đã đăng ký.');
       }
+      final previous = statuses[device.key];
       setState(() {
         latest[device.key] = telemetry;
         lastMessageAt[device.key] = DateTime.now();
@@ -132,8 +181,15 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
         if (nextStatus != null) statuses[device.key] = nextStatus;
         error = null;
       });
-    } on FormatException catch (exception) {
-      setState(() => error = exception.message);
+      if (telemetry.arcStatus != null && previous != telemetry.arcStatus) {
+        alarms.value = devices
+            .where((d) => statuses[d.key] == AfddArcStatus.arcing)
+            .toList();
+        if (telemetry.arcStatus == AfddArcStatus.arcing)
+          unawaited(_showAlarm());
+      }
+    } on FormatException {
+      setState(() => error = 'Không đọc được dữ liệu thiết bị.');
     }
   }
 
@@ -161,9 +217,12 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
       );
     } catch (exception) {
       if (!mounted) return;
-      setState(() => error = exception.toString());
+      setState(() => error = 'Không thể cập nhật thiết bị. Vui lòng thử lại.');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Không thể khai báo thiết bị: $exception')),
+        SnackBar(
+            content: Text(exception is FormatException
+                ? exception.message
+                : 'Không thể khai báo thiết bị. Vui lòng thử lại.')),
       );
     }
   }
@@ -217,29 +276,45 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _connectionCard(),
-              if (error != null) ...[
-                const SizedBox(height: 12),
-                Card(
-                  color: const Color(0xffffeeee),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
+          body: Column(children: [
+            if (alarms.value.isNotEmpty)
+              Material(
+                  color: const Color(0xffb42318),
+                  child: ListTile(
+                    textColor: Colors.white,
+                    iconColor: Colors.white,
+                    leading: const Icon(Icons.warning_rounded),
+                    title: Text(
+                        'Cảnh báo hồ quang · ${alarms.value.length} thiết bị'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => setState(() => tab = 2),
+                  )),
+            Expanded(
+                child: ListView(
+              key: ValueKey(tab),
+              padding: const EdgeInsets.all(16),
+              children: [
+                _connectionCard(),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    color: const Color(0xffffeeee),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
+                    ),
                   ),
-                ),
+                ],
+                const SizedBox(height: 8),
+                if (tab == 0) _overview(),
+                if (tab == 1) _deviceList(),
+                if (tab == 2) _alerts(),
+                if (tab == 3) _account(),
               ],
-              const SizedBox(height: 8),
-              if (tab == 0) _overview(),
-              if (tab == 1) _deviceList(),
-              if (tab == 2) _alerts(),
-              if (tab == 3) _account(),
-            ],
-          ),
+            )),
+          ]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: (index) => setState(() => tab = index),
@@ -259,14 +334,12 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
 
   Widget _connectionCard() {
     final connected = connectionState == AfddMqttConnectionState.connected;
-    final text = !AfddMqttConfig.isConfigured
-        ? 'Thiếu cấu hình tài khoản MQTT'
-        : switch (connectionState) {
-            AfddMqttConnectionState.connected => 'Đã kết nối MQTT',
-            AfddMqttConnectionState.connecting => 'Đang kết nối MQTT…',
-            AfddMqttConnectionState.reconnecting => 'Đang kết nối lại MQTT…',
-            AfddMqttConnectionState.disconnected => 'Mất kết nối MQTT',
-          };
+    final text = switch (connectionState) {
+      AfddMqttConnectionState.connected => 'Đã kết nối',
+      AfddMqttConnectionState.connecting => 'Đang kết nối…',
+      AfddMqttConnectionState.reconnecting => 'Đang kết nối lại…',
+      AfddMqttConnectionState.disconnected => 'Mất kết nối',
+    };
     return Card(
       child: ListTile(
         leading: Icon(
@@ -274,7 +347,6 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
           color: connected ? _afddTeal : Colors.blueGrey,
         ),
         title: Text(text),
-        subtitle: const Text('${AfddMqttConfig.host}:${AfddMqttConfig.port}'),
         trailing: connecting
             ? const SizedBox(
                 width: 20,
@@ -287,13 +359,13 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
   }
 
   Widget _overview() {
-    final activeAlerts = devices
-        .where((device) => statuses[device.key] == AfddArcStatus.arcing)
-        .toList();
+    final activeAlerts = alarms.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Giám sát AFDD', style: Theme.of(context).textTheme.titleLarge),
+        Text('Giám sát AFDD',
+            style: const TextStyle(
+                fontSize: 21, fontWeight: FontWeight.w800, color: _afddTeal)),
         const SizedBox(height: 12),
         Card(
           child: ListTile(
@@ -308,8 +380,6 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
                     ? 'Chưa khai báo thiết bị AFDD'
                     : 'Không có cảnh báo phóng hồ quang đang hoạt động'
                 : '${activeAlerts.length} thiết bị phát hiện phóng hồ quang'),
-            subtitle: const Text(
-                'Trạng thái cập nhật trực tiếp từ topic MQTT của thiết bị.'),
           ),
         ),
         const SizedBox(height: 8),
@@ -333,7 +403,10 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
             children: [
               Expanded(
                 child: Text('Thiết bị trong nhà',
-                    style: Theme.of(context).textTheme.titleLarge),
+                    style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: _afddTeal)),
               ),
               TextButton.icon(
                 onPressed: _addDevice,
@@ -359,27 +432,36 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
             online: _isOnline(device),
             status: statuses[device.key] ?? AfddArcStatus.unknown,
           ),
-          title: Text('AFDD ${device.deviceId}'),
-          subtitle: Text(
-            '${_status(device)} · ${_connectionLabel(device)}\n'
-            '${device.location} · IMEI: ${device.imei}\n'
-            'Cập nhật: ${latest[device.key]?.time ?? 'Chưa có dữ liệu'}',
-          ),
-          isThreeLine: true,
+          title: Text('AFDD ${device.deviceId}',
+              style: const TextStyle(
+                  color: Color(0xff164363), fontWeight: FontWeight.w800)),
+          subtitle:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${device.location} · ${_connectionLabel(device)}'),
+            Text(_status(device),
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: statuses[device.key] == AfddArcStatus.arcing
+                        ? const Color(0xffb42318)
+                        : _isOnline(device)
+                            ? _afddTeal
+                            : Colors.blueGrey.shade700)),
+            Text('Cập nhật: ${latest[device.key]?.time ?? 'Chưa có dữ liệu'}',
+                style: const TextStyle(fontSize: 13, color: Color(0xff51677a))),
+          ]),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _showDeviceDetails(device),
         ),
       );
 
   Widget _alerts() {
-    final activeAlerts = devices
-        .where((device) => statuses[device.key] == AfddArcStatus.arcing)
-        .toList();
+    final activeAlerts = alarms.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Cảnh báo hiện tại',
-            style: Theme.of(context).textTheme.titleLarge),
+            style: const TextStyle(
+                fontSize: 21, fontWeight: FontWeight.w800, color: _afddTeal)),
         if (activeAlerts.isEmpty)
           const Card(
             child: Padding(
@@ -388,9 +470,6 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
             ),
           ),
         for (final device in activeAlerts) _deviceCard(device),
-        const SizedBox(height: 12),
-        const Text(
-            'C_53_99 với value START là phát hiện hồ quang; STOP là hết hồ quang.'),
       ],
     );
   }
@@ -403,13 +482,6 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
               leading: const Icon(Icons.person_outline),
               title: Text(widget.user.displayName),
               subtitle: Text(widget.user.accountType.label),
-            ),
-          ),
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                  'Thông tin và cảnh báo AFDD được nhận qua MQTT TCP. Thiết bị được khai báo thành công sau khi broker xác nhận đăng ký topic.'),
             ),
           ),
           ListTile(
@@ -439,19 +511,8 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
               Text('Kết nối: ${_connectionLabel(device)}'),
               Text('Vị trí: ${device.location}'),
               Text('IMEI: ${device.imei}'),
-              Text('Topic: ${device.topic}'),
-              if (telemetry != null) ...[
-                const Divider(),
-                Text('Sự kiện: ${telemetry.event}'),
-                Text('Giá trị: ${telemetry.value}'),
-                Text('Thời gian: ${telemetry.time ?? 'Không có'}'),
-                const SizedBox(height: 8),
-                const Text('Payload mới nhất'),
-                SelectableText(
-                  const JsonEncoder.withIndent('  ')
-                      .convert(jsonDecode(telemetry.rawPayload)),
-                ),
-              ],
+              if (telemetry != null)
+                Text('Cập nhật: ${telemetry.time ?? 'Chưa có thời gian'}'),
             ],
           ),
         ),

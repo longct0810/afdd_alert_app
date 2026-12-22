@@ -104,9 +104,6 @@ class _AddAfddDeviceDialogState extends State<AddAfddDeviceDialog> {
                         : null,
                   ),
                 ],
-                const SizedBox(height: 8),
-                const Text(
-                    'Ứng dụng sẽ đăng ký topic HES/AMI/{IMEI}/{ID thiết bị}.'),
               ],
             ),
           ),

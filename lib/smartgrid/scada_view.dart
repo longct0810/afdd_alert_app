@@ -300,6 +300,7 @@ class ScadaView extends StatefulWidget {
 
 class _ScadaViewState extends State<ScadaView> {
   String? selectedTab;
+  double swipeDistance = 0;
   @override
   Widget build(BuildContext context) {
     final readings = widget.readings;
@@ -328,124 +329,150 @@ class _ScadaViewState extends State<ScadaView> {
     final tabs =
         visible.map((s) => (s.tab ?? scadaTab(s.title))).toSet().toList();
     if (!tabs.contains(selectedTab)) selectedTab = tabs.firstOrNull;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (tabs.isNotEmpty)
-        DefaultTabController(
-            key: ValueKey(tabs.join('|')),
-            length: tabs.length,
-            initialIndex: tabs.indexOf(selectedTab!),
-            child: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                onTap: (i) => setState(() {
-                      selectedTab = tabs[i];
-                    }),
-                tabs: [for (final title in tabs) Tab(text: title)])),
-      for (final section
-          in visible.where((s) => (s.tab ?? scadaTab(s.title)) == selectedTab))
-        Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Panel(
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(Icons.bolt,
-                    size: 19, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 6),
-                Expanded(child: heading(section.title))
-              ]),
-              const SizedBox(height: 12),
-              if (section.rows.first.first.states != null)
-                for (var start = 0; start < section.rows.length; start += 3)
-                  Padding(
-                      padding: EdgeInsets.only(top: start == 0 ? 0 : 12),
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final row in section.rows.skip(start).take(3))
-                              Expanded(
-                                  child: _status(context, row.first,
-                                      values[row.first.ioa])),
-                            if (section.rows.length - start < 3)
-                              Spacer(flex: 3 - (section.rows.length - start)),
-                          ]))
-              else
-                LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                            constraints:
-                                BoxConstraints(minWidth: constraints.maxWidth),
-                            child: DataTable(
-                                horizontalMargin: 0,
-                                columnSpacing: 16,
-                                headingRowHeight: 36,
-                                dataRowMinHeight: 44,
-                                dataRowMaxHeight: 60,
-                                columns: [
-                                  for (final col in section.columns)
-                                    DataColumn(
-                                        label: Text(col,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .labelSmall))
-                                ],
-                                rows: [
-                                  for (final row in section.rows)
-                                    DataRow(cells: [
-                                      DataCell(Text(row.first.label,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              color: phaseColors[
-                                                  row.first.label]))),
-                                      for (final point in row)
-                                        DataCell(Tooltip(
-                                            message: point.ioa == null
-                                                ? 'Chưa cấu hình IOA'
-                                                : 'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
-                                            child: Text(
-                                                scadaValue(
-                                                    point, values[point.ioa]),
-                                                style: TextStyle(
-                                                    fontWeight: FontWeight.w700,
-                                                    color: point.states != null
-                                                        ? scadaValue(
-                                                                    point,
-                                                                    values[point
-                                                                        .ioa]) ==
-                                                                'Có cảnh báo'
-                                                            ? Colors.red
-                                                            : null
-                                                        : phaseColors[point.label],
-                                                    fontFeatures: const [
-                                                      FontFeature
-                                                          .tabularFigures()
-                                                    ]))))
-                                    ])
-                                ])))),
-              if (section.rows
-                  .expand((r) => r)
-                  .any((p) => values[p.ioa]?.time.isNotEmpty ?? false))
-                Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                        'Bản ghi (UTC+7): ${section.rows.expand((r) => r).map((p) => values[p.ioa]?.time).whereType<String>().where((t) => t.isNotEmpty).toSet().join(' • ')}',
-                        style: Theme.of(context).textTheme.bodySmall)),
-            ]))),
-      const SizedBox(height: 12),
-      ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          initiallyExpanded: visible.isEmpty,
-          title: const Text('Tất cả thông số IOA'),
-          children: [
-            for (final r in readings)
-              ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(r.name),
-                  subtitle: Text('IOA ${r.ioa} • ${r.time}'),
-                  trailing: Text(r.value,
-                      style: const TextStyle(fontWeight: FontWeight.bold)))
-          ])
-    ]);
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => swipeDistance = 0,
+        onHorizontalDragUpdate: (event) => swipeDistance += event.delta.dx,
+        onHorizontalDragEnd: (event) {
+          if (tabs.length < 2 ||
+              (swipeDistance.abs() < 48 &&
+                  (event.primaryVelocity ?? 0).abs() < 450)) return;
+          final next =
+              tabs.indexOf(selectedTab!) + (swipeDistance < 0 ? 1 : -1);
+          if (next >= 0 && next < tabs.length)
+            setState(() => selectedTab = tabs[next]);
+        },
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (tabs.isNotEmpty)
+            DefaultTabController(
+                key: ValueKey((tabs.join('|'), selectedTab)),
+                length: tabs.length,
+                initialIndex: tabs.indexOf(selectedTab!),
+                child: TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    onTap: (i) => setState(() {
+                          selectedTab = tabs[i];
+                        }),
+                    tabs: [for (final title in tabs) Tab(text: title)])),
+          for (final section in visible
+              .where((s) => (s.tab ?? scadaTab(s.title)) == selectedTab))
+            Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Panel(Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Icon(Icons.bolt,
+                            size: 19,
+                            color: Theme.of(context).colorScheme.primary),
+                        const SizedBox(width: 6),
+                        Expanded(child: heading(section.title))
+                      ]),
+                      const SizedBox(height: 12),
+                      if (section.rows.first.first.states != null)
+                        for (var start = 0;
+                            start < section.rows.length;
+                            start += 3)
+                          Padding(
+                              padding:
+                                  EdgeInsets.only(top: start == 0 ? 0 : 12),
+                              child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final row
+                                        in section.rows.skip(start).take(3))
+                                      Expanded(
+                                          child: _status(context, row.first,
+                                              values[row.first.ioa])),
+                                    if (section.rows.length - start < 3)
+                                      Spacer(
+                                          flex: 3 -
+                                              (section.rows.length - start)),
+                                  ]))
+                      else
+                        LayoutBuilder(
+                            builder: (context, constraints) =>
+                                SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                            minWidth: constraints.maxWidth),
+                                        child: DataTable(
+                                            horizontalMargin: 0,
+                                            columnSpacing: 16,
+                                            headingRowHeight: 36,
+                                            dataRowMinHeight: 44,
+                                            dataRowMaxHeight: 60,
+                                            columns: [
+                                              for (final col in section.columns)
+                                                DataColumn(
+                                                    label: Text(col,
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .labelSmall))
+                                            ],
+                                            rows: [
+                                              for (final row in section.rows)
+                                                DataRow(cells: [
+                                                  DataCell(Text(row.first.label,
+                                                      style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: phaseColors[row
+                                                              .first.label]))),
+                                                  for (final point in row)
+                                                    DataCell(Tooltip(
+                                                        message: point.ioa ==
+                                                                null
+                                                            ? 'Chưa cấu hình IOA'
+                                                            : 'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
+                                                        child: Text(
+                                                            scadaValue(
+                                                                point,
+                                                                values[
+                                                                    point.ioa]),
+                                                            style: TextStyle(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: point.states !=
+                                                                        null
+                                                                    ? scadaValue(point, values[point.ioa]) == 'Có cảnh báo'
+                                                                        ? Colors.red
+                                                                        : null
+                                                                    : phaseColors[point.label],
+                                                                fontFeatures: const [
+                                                                  FontFeature
+                                                                      .tabularFigures()
+                                                                ]))))
+                                                ])
+                                            ])))),
+                      if (section.rows
+                          .expand((r) => r)
+                          .any((p) => values[p.ioa]?.time.isNotEmpty ?? false))
+                        Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                                'Bản ghi (UTC+7): ${section.rows.expand((r) => r).map((p) => values[p.ioa]?.time).whereType<String>().where((t) => t.isNotEmpty).toSet().join(' • ')}',
+                                style: Theme.of(context).textTheme.bodySmall)),
+                    ]))),
+          const SizedBox(height: 12),
+          ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              initiallyExpanded: visible.isEmpty,
+              title: const Text('Tất cả thông số IOA'),
+              children: [
+                for (final r in readings)
+                  ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(r.name),
+                      subtitle: Text('IOA ${r.ioa} • ${r.time}'),
+                      trailing: Text(r.value,
+                          style: const TextStyle(fontWeight: FontWeight.bold)))
+              ])
+        ]));
   }
 }
 

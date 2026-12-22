@@ -152,6 +152,12 @@ void main() {
     expect(find.byIcon(Icons.toggle_on), findsOneWidget);
     expect(find.text('123.000'), findsOneWidget);
     expect(find.text('1.230'), findsOneWidget);
+    await tester.drag(find.text('Máy cắt'), const Offset(180, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Dao cắt tải'), findsOneWidget);
+    await tester.drag(find.text('Dao cắt tải'), const Offset(-180, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Máy cắt'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

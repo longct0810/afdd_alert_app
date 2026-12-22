@@ -69,6 +69,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.devices.single.location, 'Phòng bếp');
+    expect(find.textContaining(AfddMqttConfig.host), findsNothing);
+    Future<void> send(String value) async {
+      connection._messages.add(AfddMqttPacket(store.devices.single.topic,
+          '{"imei":"8605210573045640","socongto":"2553000025","sukien":"C_53_99","value":"$value"}'));
+      await tester.pumpAndSettle();
+    }
+
+    await send('START');
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Đã xem'));
+    await tester.pumpAndSettle();
+    await send('START');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('Cảnh báo hồ quang ·'), findsOneWidget);
+    await send('STOP');
+    expect(find.textContaining('Cảnh báo hồ quang ·'), findsNothing);
+    await send('START');
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await send('STOP');
+    expect(find.text('Cảnh báo đã kết thúc'), findsOneWidget);
+    await tester.tap(find.text('Đã xem'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Phòng bếp'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
