@@ -58,10 +58,71 @@ void main() {
     expect(site.summary['P tổng'], '123.4 kW');
     expect(site.summary['Nhiệt độ cao nhất'], '—');
     expect(site.reports['Cảnh báo'], 'Relay trip');
+    expect(site.alertCount, 1);
     expect(site.assets.single.readings, isEmpty);
     expect(site.access.values.single, isEmpty);
     expect(paths.toSet(),
         {'/api/account/me', '/api/stations', '/api/stations/overview'});
+  });
+  test('stale overview does not report a known alarm count', () async {
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      final body = request.url.path.endsWith('/stations/overview')
+          ? {
+              'staleAfterSeconds': 1,
+              'stations': [
+                {
+                  'code': '001',
+                  'state': 'fresh',
+                  'lastSeen': DateTime.now()
+                      .subtract(const Duration(minutes: 1))
+                      .millisecondsSinceEpoch,
+                  'alarms': ['Relay trip']
+                }
+              ]
+            }
+          : {
+              'stations': [
+                {
+                  'code': '001',
+                  'name': 'Trạm Hà',
+                  'groupName': 'Nhóm 1',
+                  'devices': []
+                }
+              ]
+            };
+      return http.Response.bytes(utf8.encode(jsonEncode(body)), 200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+
+    final site = (await repo.load()).single;
+    expect(site.alertCount, isNull);
+    expect(site.reports['Cảnh báo'], 'Chưa đủ dữ liệu để đánh giá');
+  });
+  test('missing alarm data is not presented as zero alerts', () async {
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      final body = request.url.path.endsWith('/stations/overview')
+          ? {
+              'stations': [
+                {'code': '001', 'state': 'fresh'}
+              ]
+            }
+          : {
+              'stations': [
+                {
+                  'code': '001',
+                  'name': 'Trạm Hà',
+                  'groupName': 'Nhóm 1',
+                  'devices': []
+                }
+              ]
+            };
+      return http.Response.bytes(utf8.encode(jsonEncode(body)), 200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+
+    final site = (await repo.load()).single;
+    expect(site.alertCount, isNull);
+    expect(site.reports['Cảnh báo'], 'Chưa đủ dữ liệu để đánh giá');
   });
   test('only the owning station can use the RMU in a mixed directory',
       () async {

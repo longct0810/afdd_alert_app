@@ -1,15 +1,73 @@
 import '../smartgrid/art.dart';
 import '../brand.dart';
+import '../services/auth_repository.dart';
 import '../smartgrid/grid_shell.dart';
+import '../smartgrid/domain.dart';
 import '../smartgrid/mock_repository.dart';
+import '../services/auth_session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'login_screen.dart';
 
-class RoleSelectorScreen extends StatelessWidget {
-  const RoleSelectorScreen({super.key});
+class RoleSelectorScreen extends StatefulWidget {
+  final AuthSessionStore sessionStore;
+  final GridRepository Function(AuthUser)? repositoryBuilder;
+  const RoleSelectorScreen(
+      {super.key,
+      this.sessionStore = const DeviceAuthSessionStore(),
+      this.repositoryBuilder});
+
+  @override
+  State<RoleSelectorScreen> createState() => _RoleSelectorScreenState();
+}
+
+class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
+  bool _restoring = true;
+  String? _restoreError;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    setState(() {
+      _restoring = true;
+      _restoreError = null;
+    });
+    try {
+      final user = await widget.sessionStore.readSession();
+      if (!mounted) return;
+      if (user != null) {
+        Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+                builder: (_) => GridShell(
+                    user: user,
+                    sessionStore: widget.sessionStore,
+                    repository: widget.repositoryBuilder?.call(user),
+                    profile: switch (user.accountType) {
+                      MobileAccountType.allBranches => Profile.manager,
+                      MobileAccountType.stationTechnician => Profile.technician,
+                      MobileAccountType.ami => Profile.ami,
+                      MobileAccountType.dreamHome => Profile.home,
+                    })));
+        return;
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() =>
+            _restoreError = 'Không thể khôi phục phiên đăng nhập: $error');
+      }
+    }
+    if (mounted) setState(() => _restoring = false);
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_restoring) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return Scaffold(
       body: DecoratedBox(
           decoration: const BoxDecoration(
@@ -55,10 +113,27 @@ class RoleSelectorScreen extends StatelessWidget {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const LoginScreen(),
+                        builder: (_) => LoginScreen(
+                            sessionStore: widget.sessionStore,
+                            repositoryBuilder: widget.repositoryBuilder),
                       ),
                     ),
                   ),
+                  if (_restoreError != null) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(children: [
+                              Text(_restoreError!,
+                                  style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error)),
+                              TextButton(
+                                  onPressed: _restoreSession,
+                                  child: const Text('Thử khôi phục lại'))
+                            ])))
+                  ],
                   const SizedBox(height: 24),
                   const Text('TRẢI NGHIỆM DỮ LIỆU MẪU',
                       style: TextStyle(

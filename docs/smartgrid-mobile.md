@@ -2,7 +2,9 @@
 
 ## Chạy thử
 
-Chạy `flutter run` rồi chọn một trong bốn hồ sơ ở mục **Trải nghiệm dữ liệu mẫu**. Các hồ sơ này không gọi API đăng nhập. Hai nút đăng nhập phía trên vẫn gọi dịch vụ xác thực hiện có. Mặc định dữ liệu nghiệp vụ sau đăng nhập là mô phỏng. Giao diện AFDD cũ nằm trong Cá nhân sau đăng nhập.
+Chạy `flutter run` rồi chọn một trong bốn hồ sơ ở mục **Trải nghiệm dữ liệu mẫu**. Các hồ sơ này không gọi API đăng nhập. Hai nút đăng nhập phía trên vẫn gọi dịch vụ xác thực hiện có. Mặc định dữ liệu nghiệp vụ sau đăng nhập là mô phỏng. Giao diện AFDD cũ nằm trong Cá nhân sau đăng nhập. Trên màn hình đăng nhập, **Ghi nhớ tài khoản** và **Duy trì đăng nhập** nằm ngay dưới ô mật khẩu.
+
+Các màn hình Cá nhân dùng chung phần nhận diện và kiểu nhóm cài đặt cho mọi loại tài khoản; các quyền, thao tác thiết bị và thông tin kết nối vẫn tùy theo tài khoản.
 
 | Hồ sơ | Kịch bản |
 | --- | --- |
@@ -18,6 +20,7 @@ Dữ liệu thay đổi, ghim, đề nghị và chế độ sáng tối chỉ t�
 - `lib/smartgrid/domain.dart` định nghĩa Site, Asset, Module, Incident, Grant và giao diện GridRepository.
 - `mock_repository.dart` tạo fixture và kiểm tra quyền theo trạm. `api_repository.dart` chuyển đổi JSON và dùng phiên AuthUser hiện có.
 - `grid_shell.dart` quản lý phạm vi, tab, tìm kiếm, ghim, điều hướng, màn hình chi tiết và tài khoản.
+- `lib/widgets/personal_account_view.dart` cung cấp bố cục nhận diện và nhóm nội dung dùng chung cho các màn hình Cá nhân.
 - `dashboard.dart`, `area_view.dart`, `modules.dart` và `workflow.dart` hiển thị tổng quan, khu vực, giám sát chuyên biệt và phiếu. `components.dart` chứa thẻ, biểu đồ và danh sách.
 - Khi bổ sung phân hệ, thêm giá trị Module, biểu tượng, giao diện ModuleOverview, dữ liệu mẫu, quyền và kiểm thử. Tránh dùng số thứ tự enum làm mã trên API.
 
@@ -97,10 +100,12 @@ flutter build apk --debug --no-pub
 
 ### Tổng quan dùng API SmartGrid hiện có
 
-Sau đăng nhập, app giữ `AuthUser.accessToken` trong bộ nhớ của phiên và gửi
-`Authorization: Bearer <accessToken>` cho `GET /api/account/me`,
-`GET /api/stations` và `GET /api/stations/overview`. Không lưu mật khẩu/token
-xuống file; khi khởi động lại app cần đăng nhập lại. Luồng đăng nhập thật dùng
+Sau đăng nhập, app gửi `Authorization: Bearer <accessToken>` cho
+`GET /api/account/me`, `GET /api/stations` và `GET /api/stations/overview`.
+Mật khẩu không được lưu. **Ghi nhớ tài khoản** chỉ lưu tên đăng nhập trên thiết
+bị; **Duy trì đăng nhập** lưu token/cookie và thông tin phiên trong kho mã hóa
+của hệ điều hành để tự khôi phục sau khi mở lại app. Có thể tắt riêng từng lựa
+chọn; đăng xuất sẽ xóa phiên đã lưu. Luồng đăng nhập thật dùng
 `StationsRepository`; màn hình chọn hồ sơ mẫu vẫn dùng mock như trước.
 
 Hồ sơ tải độc lập, hỗ trợ avatar data URI PNG/JPEG/WebP và URL ảnh; avatar mặc
@@ -115,6 +120,10 @@ hình, vẫn truy cập hồ sơ/đăng xuất được.
 Làm mới mỗi 30 giây khi app đang hoạt động, hoặc bằng nút làm mới. Khi tải lỗi,
 không tiếp tục hiển thị số đo cũ. Token hết hạn (401) yêu cầu đăng nhập lại.
 
+Với `loaitaikhoan_mb = 0`, màn hình Tổng quan dùng bố cục số liệu nhanh, cảnh
+báo, phân hệ và thiết bị tương tự hồ sơ mô phỏng Quản lý. Các chỉ số lấy từ API;
+số cảnh báo hiển thị chưa xác định khi dữ liệu quá hạn hoặc API không cung cấp.
+Cảnh báo chỉ đọc, không tạo phiếu hay cung cấp thao tác điều khiển thiết bị.
 
 ### Flutter Web và CORS
 
@@ -172,6 +181,12 @@ snapshot của chính thiết bị; các ô thiếu/không hợp lệ hiện `�
 Các bảng dùng màu pha A/B/C và cuộn ngang khi màn hình hẹp. Mục mở rộng giữ
 nguyên tất cả IOA để xem cả những điểm chưa có mapping. RTU/DFE dùng profile địa chỉ riêng theo SmartGrid, không áp dụng mapping legacy. THD hiện giá trị snapshot,
 chưa có biểu đồ lịch sử hoặc kết nối socket trong view này.
+
+Bảng đo lường đổi palette theo **Giao diện tối**: nền sáng dùng tiêu đề xanh navy
+và hàng xen kẽ kiểu công nghiệp; nền tối dùng nền telemetry xanh đen, lưới xanh
+xám và thời gian nhấn cyan. Tên thông số dùng font giao diện, giá trị và thời
+gian dùng font đơn cách. Nhãn dưới giá trị hiển thị thời gian dạng
+`dd/MM HH:mm`; chạm lâu vào ô để xem IOA và thời điểm bản ghi đầy đủ.
 
 ### Điều hướng trên mobile
 

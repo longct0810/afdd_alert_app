@@ -2,16 +2,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/afdd_models.dart';
 import '../services/auth_repository.dart';
+import '../services/auth_session_store.dart';
 import 'customer/branch_log_screen.dart';
 import 'customer/dream_home_screen.dart';
 import 'manager/manager_dashboard.dart';
 import 'manager/ticket_detail_screen.dart';
 import 'role_selector_screen.dart';
+import '../widgets/personal_account_view.dart';
 
 class AppShellScreen extends StatefulWidget {
   final AuthUser user;
+  final AuthSessionStore sessionStore;
 
-  const AppShellScreen({super.key, required this.user});
+  const AppShellScreen(
+      {super.key,
+      required this.user,
+      this.sessionStore = const DeviceAuthSessionStore()});
 
   @override
   State<AppShellScreen> createState() => _AppShellScreenState();
@@ -26,12 +32,12 @@ class _AppShellScreenState extends State<AppShellScreen> {
       ? [
           const ManagerDashboardScreen(),
           const _ManagerIncidentsPage(),
-          _AccountPage(user: widget.user),
+          _AccountPage(user: widget.user, sessionStore: widget.sessionStore),
         ]
       : [
           const DreamHomeScreen(),
           const BranchLogScreen(branches: _homeBranches),
-          _AccountPage(user: widget.user),
+          _AccountPage(user: widget.user, sessionStore: widget.sessionStore),
         ];
 
   @override
@@ -148,12 +154,12 @@ class _ManagerIncidentsPage extends StatelessWidget {
 
 class _AccountPage extends StatelessWidget {
   final AuthUser user;
+  final AuthSessionStore sessionStore;
 
-  const _AccountPage({required this.user});
+  const _AccountPage({required this.user, required this.sessionStore});
 
   @override
   Widget build(BuildContext context) {
-    final isManager = user.role == UserRole.manager;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tài khoản'),
@@ -163,38 +169,53 @@ class _AccountPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: const Color(0xFFEAF2F8),
-                child: Icon(
-                  isManager ? Icons.admin_panel_settings : Icons.home,
-                  color: const Color(0xFF154360),
-                ),
+          PersonalAccountView(
+            displayName: user.displayName,
+            accountType: user.accountType.label,
+            sections: [
+              const PersonalAccountSection(
+                title: 'Kết nối',
+                icon: Icons.cloud_outlined,
+                children: [
+                  ListTile(
+                    leading: Icon(Icons.cloud_off_outlined),
+                    title: Text('Kết nối API'),
+                    subtitle: Text(
+                        'Đã đăng nhập SmartGrid. Dữ liệu thiết bị là dữ liệu mẫu.'),
+                  ),
+                ],
               ),
-              title: Text(user.displayName),
-              subtitle: Text(user.accountType.label),
-            ),
-          ),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.cloud_off_outlined),
-              title: Text('Kết nối API'),
-              subtitle: Text(
-                  'Đã đăng nhập SmartGrid. Dữ liệu thiết bị là dữ liệu mẫu.'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const RoleSelectorScreen(),
+              PersonalAccountSection(
+                title: 'Tài khoản',
+                icon: Icons.manage_accounts_outlined,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: const Text('Đăng xuất'),
+                    onTap: () async {
+                      try {
+                        await sessionStore.clearSession();
+                      } on Exception catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content:
+                                Text('Không thể xóa phiên đăng nhập: $error')));
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RoleSelectorScreen(sessionStore: sessionStore),
+                        ),
+                        (_) => false,
+                      );
+                    },
+                  ),
+                ],
               ),
-              (_) => false,
-            ),
-            icon: const Icon(Icons.logout),
-            label: const Text('Đăng xuất'),
+            ],
           ),
         ],
       ),

@@ -96,8 +96,81 @@ void main() {
     expect(find.widgetWithText(Tab, 'Khoang hạ thế'), findsOneWidget);
     expect(find.widgetWithText(Tab, 'Chất lượng điện năng'), findsNothing);
     expect(find.text('237.300'), findsOneWidget);
+    expect(find.text('21/12 10:00'), findsWidgets);
+    expect(find.text('IOA 5000'), findsNothing);
     expect(find.text('Có cảnh báo'), findsOneWidget);
     expect(find.text('Ngăn máy cắt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('environment table matches technical typography and short times',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: ScadaView(deviceType: 'MBA', readings: [
+      DeviceReading('5000', 'UA', '237.3', '23/12/2026 22:16:08'),
+      DeviceReading(
+          '1011', 'Nhiệt độ môi trường', '17.3', '23/12/2026 22:15:56'),
+      DeviceReading('3000', 'Rò điện', '1', '23/12/2026 22:14:57'),
+      DeviceReading('3001', 'Cửa khoang', '1', '23/12/2026 22:13:01'),
+    ])))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Khoang hạ thế'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('23/12 22:16'), findsOneWidget);
+    expect(find.text('23/12 22:15'), findsOneWidget);
+    expect(find.text('23/12 22:14'), findsOneWidget);
+    expect(find.text('23/12 22:13'), findsOneWidget);
+    expect(find.text('IOA 1011'), findsNothing);
+    expect(find.textContaining('Bản ghi (UTC+7):'), findsNothing);
+    final environmentLabel =
+        tester.widget<Text>(find.text('Nhiệt độ môi trường (°C)'));
+    final sectionHeading =
+        tester.widget<Text>(find.text('Môi trường & giám sát'));
+    expect(
+        environmentLabel.style?.fontFamily, sectionHeading.style?.fontFamily);
+    expect(environmentLabel.style?.fontSize, 13);
+    final tables = tester.widgetList<DataTable>(find.byType(DataTable));
+    expect(tables, hasLength(2));
+    final themeFont = Theme.of(tester.element(find.byType(DataTable).first))
+        .textTheme
+        .bodyMedium
+        ?.fontFamily;
+    expect(tables.map((table) => table.dataTextStyle?.fontFamily),
+        everyElement(themeFont));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('measurement table uses distinct light and dark palettes',
+      (tester) async {
+    Widget screen(ThemeData theme) => MaterialApp(
+        theme: theme,
+        home: const Scaffold(
+            body: SingleChildScrollView(
+                child: ScadaView(deviceType: 'MBA', readings: [
+          DeviceReading('5000', 'UA', '237.3', '21/12/2026 10:00:00'),
+        ]))));
+
+    await tester.pumpWidget(screen(ThemeData.light()));
+    await tester.pumpAndSettle();
+    var table = tester.widget<DataTable>(find.byType(DataTable).first);
+    expect(table.headingRowColor!.resolve({}), const Color(0xff24364a));
+    expect(table.rows[0].color!.resolve({}), Colors.white);
+    expect(table.rows[1].color!.resolve({}), const Color(0xffedf2f7));
+
+    await tester.pumpWidget(screen(ThemeData.dark()));
+    await tester.pumpAndSettle();
+    table = tester.widget<DataTable>(find.byType(DataTable).first);
+    expect(table.headingRowColor!.resolve({}), const Color(0xff111a25));
+    expect(table.rows[0].color!.resolve({}), const Color(0xff0d1520));
+    expect(table.rows[1].color!.resolve({}), const Color(0xff121e2a));
     expect(tester.takeException(), isNull);
   });
   testWidgets('station without valid bay readings hides bay tabs',

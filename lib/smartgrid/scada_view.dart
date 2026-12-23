@@ -10,6 +10,44 @@ class ScadaPoint {
   const ScadaPoint(this.ioa, this.label, [this.states]);
 }
 
+class _ScadaTablePalette {
+  final Color header, headerText, row, alternate, grid, value;
+  final Color accent, alert;
+
+  const _ScadaTablePalette({
+    required this.header,
+    required this.headerText,
+    required this.row,
+    required this.alternate,
+    required this.grid,
+    required this.value,
+    required this.accent,
+    required this.alert,
+  });
+
+  static const light = _ScadaTablePalette(
+    header: Color(0xff24364a),
+    headerText: Color(0xfff4f7fb),
+    row: Color(0xffffffff),
+    alternate: Color(0xffedf2f7),
+    grid: Color(0xffc7d0da),
+    value: Color(0xff172636),
+    accent: Color(0xff175d8e),
+    alert: Color(0xffc62846),
+  );
+
+  static const dark = _ScadaTablePalette(
+    header: Color(0xff111a25),
+    headerText: Color(0xffdce7f2),
+    row: Color(0xff0d1520),
+    alternate: Color(0xff121e2a),
+    grid: Color(0xff2b3d50),
+    value: Color(0xffe6f2fd),
+    accent: Color(0xff50edf2),
+    alert: Color(0xffff5d78),
+  );
+}
+
 class ScadaSection {
   final String title;
   final String? tab;
@@ -303,6 +341,9 @@ class _ScadaViewState extends State<ScadaView> {
   double swipeDistance = 0;
   @override
   Widget build(BuildContext context) {
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? _ScadaTablePalette.dark
+        : _ScadaTablePalette.light;
     final readings = widget.readings;
     final deviceType = widget.deviceType;
     final values = {
@@ -399,64 +440,77 @@ class _ScadaViewState extends State<ScadaView> {
                                     child: ConstrainedBox(
                                         constraints: BoxConstraints(
                                             minWidth: constraints.maxWidth),
-                                        child: DataTable(
-                                            horizontalMargin: 0,
-                                            columnSpacing: 16,
-                                            headingRowHeight: 36,
-                                            dataRowMinHeight: 44,
-                                            dataRowMaxHeight: 60,
-                                            columns: [
-                                              for (final col in section.columns)
-                                                DataColumn(
-                                                    label: Text(col,
-                                                        style: Theme.of(context)
-                                                            .textTheme
-                                                            .labelSmall))
-                                            ],
-                                            rows: [
-                                              for (final row in section.rows)
-                                                DataRow(cells: [
-                                                  DataCell(Text(row.first.label,
-                                                      style: TextStyle(
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: phaseColors[row
-                                                              .first.label]))),
-                                                  for (final point in row)
-                                                    DataCell(Tooltip(
-                                                        message: point.ioa ==
-                                                                null
-                                                            ? 'Chưa cấu hình IOA'
-                                                            : 'IOA ${point.ioa} • ${values[point.ioa]?.time ?? 'Chưa có thời gian'}',
-                                                        child: Text(
-                                                            scadaValue(
-                                                                point,
-                                                                values[
-                                                                    point.ioa]),
-                                                            style: TextStyle(
+                                        child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            child: DataTable(
+                                                horizontalMargin: 8,
+                                                columnSpacing: 14,
+                                                dataTextStyle: Theme.of(context)
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(fontSize: 13),
+                                                headingRowHeight: 40,
+                                                dataRowMinHeight: 58,
+                                                dataRowMaxHeight: 70,
+                                                dividerThickness: .7,
+                                                headingRowColor:
+                                                    WidgetStatePropertyAll(
+                                                        palette.header),
+                                                headingTextStyle: TextStyle(
+                                                    color: palette.headerText,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    letterSpacing: .5),
+                                                border: TableBorder(
+                                                    left: BorderSide(
+                                                        color: palette.grid),
+                                                    right: BorderSide(
+                                                        color: palette.grid),
+                                                    top: BorderSide(
+                                                        color: palette.grid),
+                                                    bottom:
+                                                        BorderSide(color: palette.grid),
+                                                    horizontalInside: BorderSide(color: palette.grid.withValues(alpha: .7)),
+                                                    verticalInside: BorderSide(color: palette.grid.withValues(alpha: .5))),
+                                                columns: [
+                                                  for (final col
+                                                      in section.columns)
+                                                    DataColumn(label: Text(col))
+                                                ],
+                                                rows: [
+                                                  for (final (rowIndex, row)
+                                                      in section.rows.indexed)
+                                                    DataRow(
+                                                        color: WidgetStatePropertyAll(
+                                                            rowIndex.isEven
+                                                                ? palette.row
+                                                                : palette
+                                                                    .alternate),
+                                                        cells: [
+                                                          DataCell(Text(
+                                                              row.first.label,
+                                                              style: TextStyle(
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w700,
-                                                                color: point.states !=
-                                                                        null
-                                                                    ? scadaValue(point, values[point.ioa]) == 'Có cảnh báo'
-                                                                        ? Colors.red
-                                                                        : null
-                                                                    : phaseColors[point.label],
-                                                                fontFeatures: const [
-                                                                  FontFeature
-                                                                      .tabularFigures()
-                                                                ]))))
-                                                ])
-                                            ])))),
-                      if (section.rows
-                          .expand((r) => r)
-                          .any((p) => values[p.ioa]?.time.isNotEmpty ?? false))
-                        Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                                'Bản ghi (UTC+7): ${section.rows.expand((r) => r).map((p) => values[p.ioa]?.time).whereType<String>().where((t) => t.isNotEmpty).toSet().join(' • ')}',
-                                style: Theme.of(context).textTheme.bodySmall)),
+                                                                color: phaseColors[row
+                                                                        .first
+                                                                        .label] ??
+                                                                    palette
+                                                                        .value,
+                                                                fontSize: 13,
+                                                              ))),
+                                                          for (final point
+                                                              in row)
+                                                            DataCell(
+                                                                _technicalValue(
+                                                                    point,
+                                                                    values[point
+                                                                        .ioa],
+                                                                    palette))
+                                                        ])
+                                                ]))))),
                     ]))),
           const SizedBox(height: 12),
           ExpansionTile(
@@ -474,6 +528,58 @@ class _ScadaViewState extends State<ScadaView> {
               ])
         ]));
   }
+}
+
+Widget _technicalValue(
+    ScadaPoint point, DeviceReading? reading, _ScadaTablePalette palette) {
+  final value = scadaValue(point, reading);
+  final timestamp = reading?.time;
+  final color = point.states != null
+      ? value == 'Có cảnh báo'
+          ? palette.alert
+          : palette.value
+      : phaseColors[point.label] ?? palette.value;
+  return Tooltip(
+      message: point.ioa == null
+          ? 'Chưa cấu hình IOA'
+          : 'IOA ${point.ioa} • ${timestamp != null && timestamp.isNotEmpty ? timestamp : 'Chưa có thời gian'}',
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(value,
+                style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                    fontSize: 13,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+            if (point.ioa != null)
+              Text(_shortScadaTime(timestamp),
+                  style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                      letterSpacing: .2,
+                      color: palette.accent))
+          ]));
+}
+
+String _shortScadaTime(String? timestamp) {
+  final value = timestamp?.trim();
+  if (value == null || value.isEmpty) return '—';
+  final local = RegExp(r'^(\d{1,2})/(\d{1,2})/\d{4}[ T](\d{1,2}):(\d{2})')
+      .firstMatch(value);
+  if (local != null) {
+    return '${local.group(1)!.padLeft(2, '0')}/${local.group(2)!.padLeft(2, '0')} '
+        '${local.group(3)!.padLeft(2, '0')}:${local.group(4)}';
+  }
+  final iso =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})').firstMatch(value);
+  if (iso != null) {
+    return '${iso.group(3)}/${iso.group(2)} ${iso.group(4)}:${iso.group(5)}';
+  }
+  return '—';
 }
 
 Widget _status(BuildContext context, ScadaPoint point, DeviceReading? reading) {

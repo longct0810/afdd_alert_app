@@ -11,6 +11,8 @@ class GridDashboard extends StatelessWidget {
   final Widget Function(Asset) device;
   final bool Function(Asset) isPinned;
   final ValueChanged<Module> go;
+  final List<(String, String)>? metrics;
+  final List<Widget> information;
   const GridDashboard(
       {super.key,
       required this.site,
@@ -18,12 +20,20 @@ class GridDashboard extends StatelessWidget {
       required this.event,
       required this.device,
       required this.isPinned,
-      required this.go});
+      required this.go,
+      this.metrics,
+      this.information = const []});
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final modules = site.access.keys.toList();
+    final stats = metrics ??
+        [
+          (site.assets.length.toString(), 'Thiết bị'),
+          (active.length.toString(), 'Đang mở'),
+          (active.where((e) => e.urgent).length.toString(), 'Ưu tiên')
+        ];
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
@@ -40,25 +50,22 @@ class GridDashboard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
                   child: Row(children: [
-                    for (final (n, t) in [
-                      (site.assets.length, 'Thiết bị'),
-                      (active.length, 'Đang mở'),
-                      (active.where((e) => e.urgent).length, 'Ưu tiên')
-                    ])
+                    for (final (value, label) in stats)
                       Expanded(
                           child: Column(children: [
-                        Text('$n'.padLeft(2, '0'),
+                        Text(value.padLeft(2, '0'),
                             style: const TextStyle(
                                 fontSize: 27,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white)),
-                        Text(t,
+                        Text(label,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                                 color: Colors.white, fontSize: 13))
                       ]))
                   ]))),
           if (active.isNotEmpty) event(active.first),
+          ...information,
           Row(children: [
             Expanded(child: heading('Phân hệ vận hành')),
             Text('${modules.length} nhóm',

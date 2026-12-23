@@ -18,14 +18,19 @@ class RefreshRepository extends StationsRepository {
   Completer<List<DeviceReading>>? nextReadings;
   int deviceCalls = 0;
   List<Site> sites() => [
-        Site('001', 'Test station', 'Updated $deviceCalls', {
-          Module.station: {}
-        }, [
-          Asset('42', 'MBA device', Module.station, 'MBA', '$deviceCalls', {},
-              []),
-        ], [], {}, summary: const {
-          'P tổng': '100 kW'
-        })
+        Site(
+            '001',
+            'Test station',
+            'Updated $deviceCalls',
+            {Module.station: {}},
+            [
+              Asset('42', 'MBA device', Module.station, 'MBA', '$deviceCalls',
+                  {}, []),
+            ],
+            [],
+            const {'Cảnh báo': 'Relay trip'},
+            summary: const {'P tổng': '100 kW'},
+            alertCount: 1)
       ];
   List<DeviceReading> readings() => const [
         DeviceReading('5000', '', '230', ''),
@@ -97,6 +102,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(ScadaView)), same(viewState));
     expect(find.byType(NavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('station technician live overview shows API metrics and alarms',
+      (tester) async {
+    final repo = RefreshRepository();
+    const user = AuthUser(
+        id: '7',
+        displayName: 'Test',
+        accountType: MobileAccountType.stationTechnician,
+        accessToken: 'jwt');
+    await tester
+        .pumpWidget(MaterialApp(home: GridShell(user: user, repository: repo)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Số liệu trạm'), findsOneWidget);
+    expect(find.text('Cảnh báo'), findsWidgets);
+    expect(find.text('Phân hệ vận hành'), findsOneWidget);
+    expect(find.text('Relay trip'), findsOneWidget);
+    expect(find.text('100 kW'), findsOneWidget);
+    await tester.ensureVisible(find.text('Trạm thông minh').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trạm thông minh').first);
+    await tester.pumpAndSettle();
+    expect(find.text('MBA device'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

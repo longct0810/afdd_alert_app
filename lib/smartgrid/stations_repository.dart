@@ -248,9 +248,9 @@ class StationsRepository implements GridRepository {
               d['loaithietbi'].toString().trim().toUpperCase(),
               label, const {}, const []))
           .toList();
-      final alarms = stale
-          ? <String>[]
-          : (summary?['alarms'] as List? ?? []).cast<String>();
+      final rawAlarms = summary?['alarms'];
+      final alarms =
+          stale ? <String>[] : (rawAlarms as List? ?? []).cast<String>();
       return Site(
           code,
           s['name'].toString(),
@@ -263,12 +263,13 @@ class StationsRepository implements GridRepository {
           {
             'Nhóm trạm': '${s['groupName'] ?? ''}',
             'Cảnh báo': alarms.isEmpty
-                ? state == 'fresh'
+                ? state == 'fresh' && rawAlarms is List
                     ? 'Không có cảnh báo từ dữ liệu đã nhận'
                     : 'Chưa đủ dữ liệu để đánh giá'
                 : alarms.join(' • ')
           },
-          summary: readings);
+          summary: readings,
+          alertCount: !stale && rawAlarms is List ? alarms.length : null);
     }).toList();
   }
 

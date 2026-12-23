@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:afdd_alert_app/afdd_mqtt/afdd_breaker_icon.dart';
 import 'package:afdd_alert_app/afdd_mqtt/afdd_mqtt_repository.dart';
 import 'package:afdd_alert_app/afdd_mqtt/afdd_mqtt_screen.dart';
+import 'package:afdd_alert_app/brand.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
+import 'package:afdd_alert_app/widgets/personal_account_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -140,6 +142,35 @@ void main() {
     expect(store.devices.single.location, 'Phòng khách');
     expect(find.text('Phòng khách'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dreamhome personal tab uses the shared account layout',
+      (tester) async {
+    final repository = AfddMqttRepository(
+      connection: _FakeConnection(),
+      store: _MemoryStore(),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: AfddMqttScreen(
+        user: const AuthUser(
+          id: '7',
+          displayName: 'Test',
+          accountType: MobileAccountType.dreamHome,
+        ),
+        repository: repository,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cá nhân'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PersonalAccountView), findsOneWidget);
+    expect(find.text('$appName • $appVersion'), findsOneWidget);
+    expect(find.text('Quản lý thiết bị và vị trí'), findsOneWidget);
+    expect(find.text('Đăng xuất'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('Dreamhome header does not show a back button when pushed',

@@ -2,6 +2,7 @@ import '../brand.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_repository.dart';
+import '../services/auth_session_store.dart';
 import '../smartgrid/grid_shell.dart';
 import '../smartgrid/stations_repository.dart';
 import '../smartgrid/domain.dart';
@@ -9,11 +10,13 @@ import '../smartgrid/mock_repository.dart';
 
 class LoginScreen extends StatefulWidget {
   final AuthRepository authRepository;
+  final AuthSessionStore sessionStore;
   final GridRepository Function(AuthUser)? repositoryBuilder;
 
   const LoginScreen({
     super.key,
     this.repositoryBuilder,
+    this.sessionStore = const DeviceAuthSessionStore(),
     this.authRepository = const SmartGridAuthRepository(),
   });
 
@@ -27,6 +30,32 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _isPasswordVisible = false;
   bool _isSubmitting = false;
+  bool _rememberAccount = false;
+  bool _keepSignedIn = true;
+  String? _storageError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedAccount();
+  }
+
+  Future<void> _loadSavedAccount() async {
+    try {
+      final account = await widget.sessionStore.readAccount();
+      if (mounted && account != null) {
+        setState(() {
+          _usernameController.text = account;
+          _rememberAccount = true;
+        });
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(
+            () => _storageError = 'Không đọc được tài khoản đã lưu: $error');
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -40,18 +69,39 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isSubmitting = true);
     try {
+      final account = _usernameController.text.trim();
       final user = await widget.authRepository.signIn(
         LoginRequest(
-          username: _usernameController.text.trim(),
+          username: account,
           password: _passwordController.text,
         ),
       );
       if (!mounted) return;
+      final persistenceErrors = <String>[];
+      try {
+        await widget.sessionStore
+            .saveAccount(_rememberAccount ? account : null);
+      } on Exception catch (error) {
+        persistenceErrors.add(error.toString());
+      }
+      try {
+        if (_keepSignedIn) {
+          await widget.sessionStore.clearSession();
+          await widget.sessionStore.saveSession(user);
+        } else {
+          await widget.sessionStore.clearSession();
+        }
+      } on Exception catch (error) {
+        persistenceErrors.add(error.toString());
+      }
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
             builder: (_) => GridShell(
                 user: user,
+                sessionStore: widget.sessionStore,
                 repository: widget.repositoryBuilder?.call(user) ??
                     StationsRepository(user),
                 profile: switch (user.accountType) {
@@ -61,10 +111,20 @@ class _LoginScreenState extends State<LoginScreen> {
                   MobileAccountType.dreamHome => Profile.home,
                 })),
       );
+      if (persistenceErrors.isNotEmpty) {
+        messenger.showSnackBar(SnackBar(
+            content: Text(
+                'Đăng nhập thành công nhưng không lưu được tùy chọn phiên: ${persistenceErrors.join(' • ')}')));
+      }
     } on AuthException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error.message)),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Không thể hoàn tất đăng nhập: $error')),
       );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -153,6 +213,42 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? 'Vui lòng nhập mật khẩu'
                               : null,
                         ),
+                        const SizedBox(height: 8),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _rememberAccount,
+                          onChanged: _isSubmitting
+                              ? null
+                              : (value) => setState(
+                                  () => _rememberAccount = value ?? false),
+                          title: const Text('Ghi nhớ tài khoản'),
+                          subtitle: const Text(
+                              'Chỉ lưu tên tài khoản, không lưu mật khẩu.'),
+                        ),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _keepSignedIn,
+                          onChanged: _isSubmitting
+                              ? null
+                              : (value) => setState(
+                                  () => _keepSignedIn = value ?? false),
+                          title: const Text('Duy trì đăng nhập'),
+                          subtitle: const Text(
+                              'Lưu phiên bảo mật trên thiết bị này.'),
+                        ),
+                        if (_storageError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              _storageError!,
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error),
+                            ),
+                          ),
                         const SizedBox(height: 20),
                         ElevatedButton(
                           onPressed: _isSubmitting ? null : _signIn,

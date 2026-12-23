@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/role_selector_screen.dart';
 import '../services/auth_repository.dart';
+import '../services/auth_session_store.dart';
 import 'afdd_add_device_dialog.dart';
 import 'afdd_breaker_icon.dart';
 import 'afdd_mqtt_repository.dart';
+import '../widgets/personal_account_view.dart';
 
 const _afddTeal = Color(0xff00796f);
 const _deviceOfflineAfter = Duration(minutes: 3);
@@ -14,8 +16,13 @@ const _deviceOfflineAfter = Duration(minutes: 3);
 class AfddMqttScreen extends StatefulWidget {
   final AuthUser user;
   final AfddMqttRepository? repository;
+  final AuthSessionStore sessionStore;
 
-  const AfddMqttScreen({super.key, required this.user, this.repository});
+  const AfddMqttScreen(
+      {super.key,
+      required this.user,
+      this.repository,
+      this.sessionStore = const DeviceAuthSessionStore()});
 
   @override
   State<AfddMqttScreen> createState() => _AfddMqttScreenState();
@@ -609,44 +616,60 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
     );
   }
 
-  Widget _account() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(widget.user.displayName),
-              subtitle: Text(widget.user.accountType.label),
-            ),
+  Widget _account() => PersonalAccountView(
+        displayName: widget.user.displayName,
+        accountType: widget.user.accountType.label,
+        sections: [
+          PersonalAccountSection(
+            title: 'Quản lý thiết bị',
+            icon: Icons.devices_other_outlined,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.meeting_room_outlined),
+                title: const Text('Quản lý thiết bị và vị trí'),
+                subtitle: const Text(
+                    'Lọc thiết bị theo phòng và cập nhật vị trí lắp đặt.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => setState(() {
+                  selectedLocation = null;
+                  tab = 1;
+                }),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_circle_outline),
+                title: const Text('Khai báo thiết bị AFDD'),
+                onTap: _addDevice,
+              ),
+            ],
           ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.meeting_room_outlined),
-              title: const Text('Quản lý thiết bị và vị trí'),
-              subtitle: const Text(
-                  'Lọc thiết bị theo phòng và cập nhật vị trí lắp đặt.'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => setState(() {
-                selectedLocation = null;
-                tab = 1;
-              }),
-            ),
-          ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.add_circle_outline),
-              title: const Text('Khai báo thiết bị AFDD'),
-              onTap: _addDevice,
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('Đăng xuất'),
-            onTap: () => Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(builder: (_) => const RoleSelectorScreen()),
-              (_) => false,
-            ),
+          PersonalAccountSection(
+            title: 'Tài khoản',
+            icon: Icons.manage_accounts_outlined,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Đăng xuất'),
+                onTap: () async {
+                  try {
+                    await widget.sessionStore.clearSession();
+                  } on Exception catch (error) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content:
+                            Text('Không thể xóa phiên đăng nhập: $error')));
+                    return;
+                  }
+                  if (!mounted) return;
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => RoleSelectorScreen(
+                            sessionStore: widget.sessionStore)),
+                    (_) => false,
+                  );
+                },
+              ),
+            ],
           ),
         ],
       );

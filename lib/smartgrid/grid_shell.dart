@@ -11,6 +11,7 @@ import 'metric_history_charts.dart';
 import 'charts.dart';
 import '../brand.dart';
 import 'glass.dart';
+import '../services/auth_session_store.dart';
 import 'electrical.dart';
 import 'art.dart';
 import 'dashboard.dart';
@@ -24,13 +25,19 @@ import 'mock_repository.dart';
 import 'modules.dart';
 import 'workflow.dart';
 import 'area_view.dart';
+import '../widgets/personal_account_view.dart';
 
 class GridShell extends StatefulWidget {
   final AuthUser? user;
   final Profile profile;
   final GridRepository? repository;
+  final AuthSessionStore sessionStore;
   const GridShell(
-      {super.key, this.user, this.profile = Profile.manager, this.repository});
+      {super.key,
+      this.user,
+      this.profile = Profile.manager,
+      this.repository,
+      this.sessionStore = const DeviceAuthSessionStore()});
   @override
   State<GridShell> createState() => _GridShellState();
 }
@@ -42,6 +49,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   bool refreshing = false;
   List<Site>? loadedSites;
   String? refreshError;
+  bool sessionExpired = false;
   int dataRevision = 0;
   @override
   void initState() {
@@ -81,7 +89,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       refreshing = true;
     });
     try {
-      final rows = await repo.load();
+      final rows = await loadSites();
       if (mounted) {
         setState(() {
           loadedSites = rows;
@@ -118,6 +126,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
               [401, 403].contains(error.status)) {
             loadedSites = [];
             path.clear();
+            if (error.status == 401) refreshTimer?.cancel();
           }
         });
       }
@@ -139,10 +148,24 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     }
   }
 
-  void logout() => Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const RoleSelectorScreen()),
-      (_) => false);
+  Future<void> logout() async {
+    try {
+      if (widget.user != null) await widget.sessionStore.clearSession();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Không thể xóa phiên đăng nhập: $error')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                RoleSelectorScreen(sessionStore: widget.sessionStore)),
+        (_) => false);
+  }
 
   Widget avatar() {
     final url = profile?['avatarUrl'];
@@ -178,7 +201,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           client: repo is StationsRepository
               ? (repo as StationsRepository).client
               : null);
-  late Future<List<Site>> pending = repo.load();
+  late Future<List<Site>> pending = loadSites();
   int tab = 0, index = 0;
   bool dark = false, onlyOpen = true, pinnedOnly = false;
   String query = '';
@@ -201,6 +224,18 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       ? widget.user!.accountType == MobileAccountType.dreamHome
       : widget.profile == Profile.home;
   bool get demo => repo is MockGridRepository;
+  Future<List<Site>> loadSites() async {
+    try {
+      return await repo.load();
+    } on StationApiException catch (error) {
+      if (error.status == 401 && widget.user != null) {
+        await widget.sessionStore.clearSession();
+        sessionExpired = true;
+      }
+      rethrow;
+    }
+  }
+
   List<Incident> get active =>
       site.events.where((e) => e.stage != Stage.closed).toList();
   List<String> get labels => home
@@ -240,7 +275,8 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (widget.user?.accountType == MobileAccountType.dreamHome) {
-      return AfddMqttScreen(user: widget.user!);
+      return AfddMqttScreen(
+          user: widget.user!, sessionStore: widget.sessionStore);
     }
     if (home)
       return DreamhomeScreen(repository: homeRepository, user: widget.user);
@@ -295,12 +331,15 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                               ? '${snap.error}'
                               : 'Chưa có trạm trong phạm vi được cấp quyền.')),
                       FilledButton(
-                          onPressed: () => setState(() {
-                                loadedSites = null;
-                                refreshError = null;
-                                pending = repo.load();
-                              }),
-                          child: const Text('Tải lại')),
+                          onPressed: sessionExpired
+                              ? logout
+                              : () => setState(() {
+                                    loadedSites = null;
+                                    refreshError = null;
+                                    pending = loadSites();
+                                  }),
+                          child: Text(
+                              sessionExpired ? 'Đăng nhập lại' : 'Tải lại')),
                     ]));
               }
               final sites = currentSites;
@@ -510,6 +549,27 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       };
     }
     return switch (tab) {
+      0
+          when repo is StationsRepository &&
+              widget.user?.accountType == MobileAccountType.stationTechnician =>
+        [
+          GridDashboard(
+              site: site,
+              active: active,
+              event: (e) => event(e, compact: true),
+              device: device,
+              isPinned: isPinned,
+              go: go,
+              metrics: [
+                (site.assets.length.toString().padLeft(2, '0'), 'Thiết bị'),
+                (
+                  site.alertCount?.toString().padLeft(2, '0') ?? '—',
+                  'Cảnh báo'
+                ),
+                (site.access.length.toString().padLeft(2, '0'), 'Phân hệ')
+              ],
+              information: liveOverview())
+        ],
       0 when repo is StationsRepository => [
           heading('Tổng quan trạm'),
           Panel(Column(children: [
@@ -543,6 +603,49 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           : [chartsPage()],
       _ => account()
     };
+  }
+
+  List<Widget> liveOverview() {
+    final alertCount = site.alertCount;
+    final alertColor = alertCount == null
+        ? Colors.orange
+        : alertCount > 0
+            ? Colors.red
+            : Colors.teal;
+    final alertText = site.reports['Cảnh báo'];
+    return [
+      if (alertText != null)
+        Panel(
+            Row(children: [
+              Icon(
+                  alertCount == null
+                      ? Icons.help_outline
+                      : alertCount > 0
+                          ? Icons.warning_amber_rounded
+                          : Icons.check_circle_outline,
+                  color: alertColor),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    const Text('CẢNH BÁO TRẠM',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    Text(alertText),
+                    Text(site.updated,
+                        style: Theme.of(context).textTheme.bodySmall)
+                  ]))
+            ]),
+            tint: alertColor),
+      heading('Số liệu trạm'),
+      Panel(Column(children: [
+        line('Cập nhật', site.updated),
+        for (final entry in site.summary.entries) line(entry.key, entry.value),
+        for (final entry
+            in site.reports.entries.where((e) => e.key != 'Cảnh báo'))
+          line(entry.key, entry.value)
+      ]))
+    ];
   }
 
   Widget event(Incident e, {bool compact = false}) => link(
@@ -720,39 +823,85 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
             const Text('Chưa có dữ liệu biểu đồ.'),
         ]);
   List<Widget> account() => [
-        const Text('$appName  •  $appVersion'),
-        if (repo is StationsRepository) avatar(),
-        heading(profile?['displayName'] as String? ??
-            widget.user?.displayName ??
-            widget.profile.title),
-        if (profile?['username'] != null) Text(profile!['username'].toString()),
-        if (profileError != null) ...[
-          Text(profileError!),
-          TextButton(
-              onPressed: loadProfile, child: const Text('Tải lại hồ sơ')),
-        ],
-        SwitchListTile(
-            title: const Text('Giao diện tối'),
-            value: dark,
-            onChanged: (v) => setState(() => dark = v)),
-        heading(home ? 'Phạm vi dữ liệu của tôi' : 'Quyền tại trạm'),
-        for (final m in (hasSite ? site.access.keys : <Module>[]))
-          line(
-              m.title,
-              [
-                'Xem',
-                if (site.access[m]!.contains(Grant.assign)) 'Xử lý phiếu',
-                if (site.access[m]!.contains(Grant.request)) 'Đề nghị'
-              ].join(' • ')),
-        if (widget.user != null)
-          OutlinedButton(
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => AppShellScreen(user: widget.user!))),
-              child: const Text('Mở giao diện AFDD cũ')),
-        OutlinedButton(
-            onPressed: logout,
-            child: Text(widget.user == null ? 'Đổi hồ sơ mẫu' : 'Đăng xuất'))
+        PersonalAccountView(
+          displayName: profile?['displayName'] as String? ??
+              widget.user?.displayName ??
+              widget.profile.title,
+          accountType: widget.user?.accountType.label ?? widget.profile.title,
+          username: profile?['username']?.toString(),
+          avatar: repo is StationsRepository ? avatar() : null,
+          sections: [
+            if (profileError != null)
+              PersonalAccountSection(
+                title: 'Hồ sơ',
+                icon: Icons.person_outline,
+                children: [
+                  ListTile(
+                    title: Text(profileError!),
+                    trailing: TextButton(
+                      onPressed: loadProfile,
+                      child: const Text('Tải lại'),
+                    ),
+                  ),
+                ],
+              ),
+            PersonalAccountSection(
+              title: 'Giao diện',
+              icon: Icons.palette_outlined,
+              children: [
+                SwitchListTile(
+                  title: const Text('Giao diện tối'),
+                  value: dark,
+                  onChanged: (value) => setState(() => dark = value),
+                ),
+              ],
+            ),
+            PersonalAccountSection(
+              title: home ? 'Phạm vi dữ liệu của tôi' : 'Quyền tại trạm',
+              icon: Icons.admin_panel_settings_outlined,
+              children: [
+                for (final module in (hasSite ? site.access.keys : <Module>[]))
+                  ListTile(
+                    leading: Icon(module.icon),
+                    title: Text(module.title),
+                    subtitle: Text([
+                      'Xem',
+                      if (site.access[module]!.contains(Grant.assign))
+                        'Xử lý phiếu',
+                      if (site.access[module]!.contains(Grant.request))
+                        'Đề nghị',
+                    ].join(' • ')),
+                  ),
+              ],
+            ),
+            PersonalAccountSection(
+              title: 'Tài khoản',
+              icon: Icons.manage_accounts_outlined,
+              children: [
+                if (widget.user != null)
+                  ListTile(
+                    leading: const Icon(Icons.open_in_new),
+                    title: const Text('Mở giao diện AFDD cũ'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AppShellScreen(
+                          user: widget.user!,
+                          sessionStore: widget.sessionStore,
+                        ),
+                      ),
+                    ),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.logout),
+                  title:
+                      Text(widget.user == null ? 'Đổi hồ sơ mẫu' : 'Đăng xuất'),
+                  onTap: logout,
+                ),
+              ],
+            ),
+          ],
+        ),
       ];
 }
