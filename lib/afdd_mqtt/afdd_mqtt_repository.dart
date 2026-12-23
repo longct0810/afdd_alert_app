@@ -377,5 +377,21 @@ class AfddMqttRepository {
     return device;
   }
 
+  Future<AfddDevice> updateDeviceLocation(
+    AfddDevice device,
+    String location,
+  ) async {
+    final updated =
+        AfddDevice.fromInput(device.imei, device.deviceId, location: location);
+    final devices = await store.load();
+    final index = devices.indexWhere((saved) => saved.key == device.key);
+    if (index < 0) {
+      throw StateError('Không tìm thấy thiết bị đã khai báo.');
+    }
+    devices[index] = updated;
+    await store.save(devices);
+    return updated;
+  }
+
   void close() => connection.close();
 }

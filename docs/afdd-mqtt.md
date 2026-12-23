@@ -19,4 +19,13 @@ flutter run \
 
 Thay giá trị giữ chỗ bằng thông tin xác thực được cấp trong môi trường triển khai. `dart-define` được đóng gói vào ứng dụng, không phải kho bí mật; tài khoản broker nên giới hạn quyền vào đúng topic cần thiết. Kết nối TCP thường không mã hóa thông tin xác thực hoặc payload trên đường truyền.
 
+Khi build APK release cũng phải truyền cả hai giá trị; nếu bỏ qua, ứng dụng sẽ
+báo `Bản cài đặt thiếu cấu hình kết nối thiết bị.` và không thử kết nối broker:
+
+```sh
+flutter build apk --release \
+  "--dart-define=AFDD_MQTT_USERNAME=<username>" \
+  "--dart-define=AFDD_MQTT_PASSWORD=<password>"
+```
+
 Payload JSON hiện hỗ trợ các trường `imei`, `socongto`, `sukien`, `time`, `value`. `sukien = C_53_99` với `value` bắt đầu bằng `START` hiển thị cảnh báo phóng hồ quang; `STOP` xóa trạng thái cảnh báo đang hoạt động. Những sự kiện khác vẫn được hiển thị trong thông tin payload nhưng không thay đổi trạng thái hồ quang.

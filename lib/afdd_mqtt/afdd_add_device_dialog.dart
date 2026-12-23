@@ -121,6 +121,91 @@ class _AddAfddDeviceDialogState extends State<AddAfddDeviceDialog> {
       );
 }
 
+class EditAfddLocationDialog extends StatefulWidget {
+  final String initialLocation;
+
+  const EditAfddLocationDialog({
+    super.key,
+    required this.initialLocation,
+  });
+
+  @override
+  State<EditAfddLocationDialog> createState() => _EditAfddLocationDialogState();
+}
+
+class _EditAfddLocationDialogState extends State<EditAfddLocationDialog> {
+  final formKey = GlobalKey<FormState>();
+  late String? selectedLocation =
+      _installationLocations.contains(widget.initialLocation)
+          ? widget.initialLocation
+          : 'Khác';
+  late final otherLocationController = TextEditingController(
+    text: selectedLocation == 'Khác' ? widget.initialLocation : '',
+  );
+
+  @override
+  void dispose() {
+    otherLocationController.dispose();
+    super.dispose();
+  }
+
+  void submit() {
+    if (!formKey.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      selectedLocation == 'Khác'
+          ? otherLocationController.text.trim()
+          : selectedLocation,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Cập nhật vị trí lắp đặt'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey(selectedLocation),
+                initialValue: selectedLocation,
+                decoration: const InputDecoration(labelText: 'Phòng / khu vực'),
+                items: [
+                  for (final location in _installationLocations)
+                    DropdownMenuItem(
+                      value: location,
+                      child: Text(location),
+                    ),
+                ],
+                onChanged: (value) => setState(() => selectedLocation = value),
+              ),
+              if (selectedLocation == 'Khác') ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: otherLocationController,
+                  decoration: const InputDecoration(labelText: 'Vị trí khác'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Vui lòng nhập vị trí lắp đặt'
+                      : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: submit,
+            child: const Text('Lưu'),
+          ),
+        ],
+      );
+}
+
 String? _validateDigits(String? value) {
   if (value == null || value.trim().isEmpty) return 'Vui lòng nhập giá trị';
   if (!RegExp(r'^\d+$').hasMatch(value.trim())) {

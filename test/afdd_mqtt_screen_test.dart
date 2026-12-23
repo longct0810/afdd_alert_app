@@ -94,6 +94,88 @@ void main() {
     expect(find.textContaining('Phòng bếp'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Dreamhome tabs allow filtering and updating AFDD locations',
+      (tester) async {
+    final connection = _FakeConnection();
+    final store = _MemoryStore()
+      ..devices.add(const AfddDevice(
+        imei: '8605210573045640',
+        deviceId: '2553000025',
+        location: 'Phòng bếp',
+      ));
+    final repository = AfddMqttRepository(connection: connection, store: store);
+
+    await tester.pumpWidget(MaterialApp(
+      home: AfddMqttScreen(
+        user: const AuthUser(
+          id: '7',
+          displayName: 'Test',
+          accountType: MobileAccountType.dreamHome,
+        ),
+        repository: repository,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('An toàn điện trong nhà'), findsOneWidget);
+    expect(find.text('Nhà'), findsOneWidget);
+    await tester.tap(find.text('Thiết bị'));
+    await tester.pumpAndSettle();
+    expect(find.text('Thiết bị trong nhà'), findsOneWidget);
+    expect(find.text('Phòng bếp'), findsOneWidget);
+
+    await tester.tap(find.text('AFDD 2553000025'));
+    await tester.pumpAndSettle();
+    expect(find.text('IMEI: 8605210573045640'), findsOneWidget);
+    await tester.tap(find.text('Đổi vị trí'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Phòng khách').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Lưu'));
+    await tester.pumpAndSettle();
+
+    expect(store.devices.single.location, 'Phòng khách');
+    expect(find.text('Phòng khách'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dreamhome header does not show a back button when pushed',
+      (tester) async {
+    final repository = AfddMqttRepository(
+      connection: _FakeConnection(),
+      store: _MemoryStore(),
+    );
+    final user = const AuthUser(
+      id: '7',
+      displayName: 'Test',
+      accountType: MobileAccountType.dreamHome,
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    AfddMqttScreen(user: user, repository: repository),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeConnection implements AfddMqttConnection {
