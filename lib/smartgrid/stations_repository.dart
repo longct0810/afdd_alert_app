@@ -64,6 +64,100 @@ class StationsRepository implements GridRepository {
   Future<List<DeviceReading>> loadDeviceData(String code, String deviceId) =>
       loadSnapshot(code, deviceId);
 
+  Future<List<DashboardHistoryPoint>> loadDashboardHistory(
+    String deviceId,
+    DateTime from,
+    DateTime to, {
+    required Map<int, String> series,
+    required String unit,
+  }) async {
+    final response = await _request(
+      '/api/dashboard_thongkesolieu',
+      body: {
+        'v_idthietbi': deviceId,
+        'v_tungay': _apiDate(from),
+        'v_denngay': _apiDate(to),
+        'v_ioa': series.keys.join(','),
+      },
+    );
+    if (response is! List) {
+      throw const FormatException('Dữ liệu lịch sử trả về không hợp lệ.');
+    }
+
+    final readings = <DashboardHistoryPoint>[];
+    for (final item in response) {
+      dynamic sensor = item is Map ? item['json_data'] ?? item : item;
+      if (sensor is String) sensor = jsonDecode(sensor);
+      if (sensor is! Map) {
+        throw const FormatException('Dữ liệu lịch sử trả về không hợp lệ.');
+      }
+      final samples =
+          sensor['cambien'] is List ? sensor['cambien'] as List : [sensor];
+      for (final sample in samples) {
+        if (sample is! Map) continue;
+        final ioa = int.tryParse((sample['ioa_diachi'] ??
+                sensor['ioa_diachi'] ??
+                sample['ioa'] ??
+                sensor['ioa'] ??
+                '')
+            .toString());
+        final label = series[ioa];
+        if (ioa == null || label == null) continue;
+        final actualDevice = sample['id_thietbi'] ?? sensor['id_thietbi'];
+        if (actualDevice != null && actualDevice.toString() != deviceId) {
+          continue;
+        }
+        final time = _historyTimestamp(sample['time'] ?? sensor['time']);
+        if (time == null) continue;
+        final rawValue = sample['value'];
+        final value = rawValue == null || rawValue.toString().trim().isEmpty
+            ? null
+            : num.tryParse(rawValue.toString());
+        readings.add(DashboardHistoryPoint(
+          ioa: ioa,
+          time: time,
+          value: value != null && value.isFinite ? value : null,
+          label: (sample['ioa_ten'] ?? label).toString(),
+          unit: (sample['ghichu'] ?? unit).toString(),
+        ));
+      }
+    }
+    readings.sort((a, b) => a.time.compareTo(b.time));
+    return readings;
+  }
+
+  static String _apiDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  static DateTime? _historyTimestamp(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    final local = RegExp(
+            r'^(\d{2})/(\d{2})/(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?$')
+        .firstMatch(text);
+    if (local != null) {
+      final millis = local.group(7) == null
+          ? 0
+          : (double.parse('0${local.group(7)}') * 1000).round();
+      return DateTime.utc(
+        int.parse(local.group(3)!),
+        int.parse(local.group(2)!),
+        int.parse(local.group(1)!),
+        int.tryParse(local.group(4) ?? '') ?? 0,
+        int.tryParse(local.group(5) ?? '') ?? 0,
+        int.tryParse(local.group(6) ?? '') ?? 0,
+        millis,
+      ).subtract(const Duration(hours: 7));
+    }
+    final normalized = RegExp(r'^\d{4}-\d\d-\d\d[ T]\d\d:\d\d')
+                .hasMatch(text) &&
+            !RegExp(r'(Z|[+-]\d\d:?\d\d)$', caseSensitive: false).hasMatch(text)
+        ? '${text.replaceFirst(' ', 'T')}+07:00'
+        : text.replaceFirst(' ', 'T');
+    return DateTime.tryParse(normalized)?.toUtc();
+  }
+
   Future<List<DeviceReading>> loadSnapshot(String code, String deviceId,
       {String? rmuId}) async {
     final data =
@@ -184,6 +278,21 @@ class StationsRepository implements GridRepository {
   @override
   Future<String> command(String site, Asset asset, String reason) async =>
       throw UnsupportedError('API tổng quan chỉ đọc dữ liệu');
+}
+
+class DashboardHistoryPoint {
+  final int ioa;
+  final DateTime time;
+  final num? value;
+  final String label, unit;
+
+  const DashboardHistoryPoint({
+    required this.ioa,
+    required this.time,
+    required this.value,
+    required this.label,
+    required this.unit,
+  });
 }
 
 class DeviceReading {

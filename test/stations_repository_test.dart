@@ -168,4 +168,60 @@ void main() {
         client: MockClient((_) async => throw StateError('Must not send')));
     await expectLater(repo.loadProfile(), throwsA(isA<StationApiException>()));
   });
+
+  test('dashboard history sends the selected IOAs and parses matching samples',
+      () async {
+    final repository =
+        StationsRepository(user, client: MockClient((request) async {
+      expect(request.url.path, '/api/dashboard_thongkesolieu');
+      expect(request.method, 'POST');
+      expect(request.headers['authorization'], 'Bearer jwt');
+      expect(jsonDecode(request.body), {
+        'v_idthietbi': '42',
+        'v_tungay': '04/11/2026',
+        'v_denngay': '05/11/2026',
+        'v_ioa': '5073,5074',
+      });
+      return http.Response(
+        jsonEncode([
+          {
+            'json_data': jsonEncode({
+              'cambien': [
+                {
+                  'id_thietbi': '42',
+                  'ioa_diachi': 5073,
+                  'ioa_ten': 'Pa',
+                  'time': '04/11/2026 10:00:00',
+                  'value': 0,
+                  'ghichu': 'kW',
+                },
+                {
+                  'id_thietbi': '99',
+                  'ioa_diachi': 5074,
+                  'time': '04/11/2026 10:00:00',
+                  'value': 4,
+                },
+              ],
+            }),
+          },
+        ]),
+        200,
+      );
+    }));
+
+    final points = await repository.loadDashboardHistory(
+      '42',
+      DateTime(2026, 11, 4),
+      DateTime(2026, 11, 5),
+      series: const {5073: 'Pha A', 5074: 'Pha B'},
+      unit: 'kW',
+    );
+
+    expect(points, hasLength(1));
+    expect(points.single.ioa, 5073);
+    expect(points.single.label, 'Pa');
+    expect(points.single.unit, 'kW');
+    expect(points.single.value, 0);
+    expect(points.single.time, DateTime.utc(2026, 11, 4, 3));
+  });
 }

@@ -36,6 +36,10 @@ Dữ liệu thay đổi, ghim, đề nghị và chế độ sáng tối chỉ t�
 
 Mã thiếu hoặc không hỗ trợ sẽ từ chối đăng nhập thay vì gán phạm vi mặc định. HTTP hiện chỉ được cho phép với host dev này trên Android/iOS; thông tin đăng nhập không được mã hóa trên đường truyền. Chỉ dùng để phát triển, không dùng production; cần chuyển máy chủ sang HTTPS trước khi phát hành.
 
+### Biểu đồ lịch sử cho tài khoản loại 0
+
+Trong menu **Biểu đồ**, tài khoản kỹ thuật trạm chọn thiết bị rồi mở từng khối công suất/điện năng. Biểu đồ hiển thị toàn màn hình; các lựa chọn **2 ngày**, **7 ngày**, **14 ngày** tự tải lại dữ liệu tính đến hôm nay, không cần nút xác nhận. Ứng dụng gọi `POST /api/dashboard_thongkesolieu` bằng Bearer token của phiên đăng nhập, với mã thiết bị, khoảng ngày `DD/MM/YYYY` và danh sách IOA theo dashboard web: công suất `5073–5078`, điện năng tác dụng `5800, 5801, 5803`, phản kháng `5804, 5805` và biểu kiến `5808, 5809`. Công suất được nhóm trung bình theo phút (nội suy chỉ giữa hai mẫu cách nhau không quá 2 phút); điện năng dùng mẫu cuối phút và không nội suy. Không áp dụng lại hệ số scale cho giá trị API.
+
 Sau đăng nhập, dữ liệu nghiệp vụ mặc định là mô phỏng theo hồ sơ tài khoản. Có thể bật API snapshot chưa triển khai bằng `flutter run --dart-define=SMARTGRID_MOBILE_API=true --dart-define=SMARTGRID_BASE_URL=https://ten-may-chu`. `SMARTGRID_BASE_URL` chỉ cấu hình API dữ liệu; API này sử dụng HTTPS, Bearer hoặc cookie sid từ phiên đăng nhập. Máy chủ phải giới hạn dữ liệu theo tài khoản/nhánh; kiểm tra riêng chính sách cookie và CORS nếu chạy Web. Lỗi API không tự chuyển sang dữ liệu giả.
 
 ### GET /api/mobile/v1/snapshot

@@ -7,6 +7,7 @@ import 'dreamhome_pages.dart';
 import 'stations_repository.dart';
 import 'device_telemetry.dart';
 import 'scada_charts.dart';
+import 'metric_history_charts.dart';
 import 'charts.dart';
 import '../brand.dart';
 import 'glass.dart';
@@ -698,11 +699,16 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
         for (final e in onlyOpen ? active : site.events) event(e)
       ];
   Widget chartsPage() => repo is StationsRepository
-      ? DeviceChartsPage(
-          key: ValueKey(site.id),
-          site: site,
-          refreshVersion: dataRevision,
-          repository: repo as StationsRepository)
+      ? widget.user?.accountType == MobileAccountType.stationTechnician
+          ? MeterHistoryChartsPage(
+              key: ValueKey(site.id),
+              site: site,
+              repository: repo as StationsRepository)
+          : DeviceChartsPage(
+              key: ValueKey(site.id),
+              site: site,
+              refreshVersion: dataRevision,
+              repository: repo as StationsRepository)
       : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           heading('Biểu đồ'),
           for (final asset in site.assets)
