@@ -119,6 +119,8 @@ void main() {
     expect(find.text('Lịch sử Công suất tác dụng'), findsOneWidget);
     expect(find.textContaining('2 mẫu · 1 thời điểm'), findsOneWidget);
     expect(find.text('Xem biểu đồ'), findsNothing);
+    expect(find.text('14 ngày'), findsNothing);
+    expect(find.byTooltip('Chia sẻ biểu đồ PNG'), findsOneWidget);
     expect(requests, hasLength(1));
     expect(
       _parseDate(requests.single['v_denngay'] as String)
@@ -126,6 +128,27 @@ void main() {
           .inDays,
       1,
     );
+
+    final chart = find.byKey(const ValueKey('metric-history-chart'));
+    final chartSize = tester.getSize(chart);
+    final chartOrigin = tester.getTopLeft(chart);
+    final spotX = 54 + (chartSize.width - 64) / 2;
+    await tester.tapAt(chartOrigin + Offset(spotX, 14));
+    await tester.pump();
+    expect(find.textContaining('12.500 kW'), findsOneWidget);
+
+    final firstLegend = find.byType(FilterChip).first;
+    await tester.ensureVisible(firstLegend);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(firstLegend).selected, isTrue);
+    await tester.tap(firstLegend);
+    await tester.pump();
+    expect(tester.widget<FilterChip>(firstLegend).selected, isFalse);
+    expect(find.textContaining('12.500 kW'), findsNothing);
+
+    await tester.tapAt(tester.getTopLeft(chart) + Offset(spotX, 151));
+    await tester.pump();
+    expect(find.textContaining('10.500 kW'), findsOneWidget);
 
     await tester.tap(find.text('7 ngày'));
     await tester.pumpAndSettle();

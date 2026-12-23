@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'components.dart';
 import 'domain.dart';
@@ -267,15 +270,20 @@ class _MetricHistoryDialog extends StatefulWidget {
 class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
   int selectedDays = 2;
   late DateTime to = _dateOnly(DateTime.now());
+  final GlobalKey _chartBoundaryKey = GlobalKey();
+  Set<int> visibleIoas = {};
   List<DashboardHistoryPoint> points = [];
   List<DashboardHistoryBucket> buckets = [];
+  _MetricChartSpot? selectedSpot;
   Object? error;
   bool loading = false;
+  bool sharing = false;
   int requestVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    visibleIoas = {for (final item in widget.metric.series) item.ioa};
     unawaited(load());
   }
 
@@ -300,6 +308,7 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
       error = null;
       points = [];
       buckets = [];
+      selectedSpot = null;
     });
     try {
       final loaded = await widget.repository.loadDashboardHistory(
@@ -331,6 +340,60 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
     }
   }
 
+  void toggleSeries(int ioa, bool visible) {
+    setState(() {
+      visibleIoas = {...visibleIoas};
+      if (visible) {
+        visibleIoas.add(ioa);
+      } else {
+        visibleIoas.remove(ioa);
+      }
+      selectedSpot = null;
+    });
+  }
+
+  Future<void> shareChart() async {
+    if (sharing || buckets.isEmpty) return;
+    setState(() => sharing = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final renderObject = _chartBoundaryKey.currentContext?.findRenderObject();
+      if (renderObject is! RenderRepaintBoundary) {
+        throw StateError('Không tìm thấy vùng biểu đồ để xuất ảnh.');
+      }
+      final image = await renderObject.toImage(pixelRatio: 3);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (data == null) {
+          throw StateError('Không thể tạo ảnh PNG từ biểu đồ.');
+        }
+        final fileName =
+            'bieudo_${widget.device.id}_${widget.metric.title.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}.png';
+        final imageFile = XFile.fromData(
+          data.buffer.asUint8List(),
+          name: fileName,
+          mimeType: 'image/png',
+        );
+        await Share.shareXFiles(
+          [imageFile],
+          subject: 'Biểu đồ ${widget.metric.title}',
+          text:
+              '${widget.device.name} • ${_formatDate(from)} – ${_formatDate(to)}',
+        );
+      } finally {
+        image.dispose();
+      }
+    } catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể chia sẻ biểu đồ: $exception')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => sharing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
         child: Scaffold(
@@ -345,6 +408,19 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
               onPressed: () => Navigator.pop(context),
               icon: const Icon(Icons.close),
             ),
+            actions: [
+              IconButton(
+                tooltip: 'Chia sẻ biểu đồ PNG',
+                onPressed: buckets.isEmpty || sharing ? null : shareChart,
+                icon: sharing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.ios_share),
+              ),
+            ],
           ),
           body: SafeArea(
             top: false,
@@ -367,7 +443,6 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
                         segments: const [
                           ButtonSegment(value: 2, label: Text('2 ngày')),
                           ButtonSegment(value: 7, label: Text('7 ngày')),
-                          ButtonSegment(value: 14, label: Text('14 ngày')),
                         ],
                         selected: {selectedDays},
                         showSelectedIcon: false,
@@ -407,36 +482,114 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
                               children: [
                                 if (loading) const LinearProgressIndicator(),
                                 if (buckets.isNotEmpty) ...[
-                                  SizedBox(
-                                    height: 320,
-                                    child: CustomPaint(
-                                      painter: _MetricHistoryPainter(
-                                        buckets: buckets,
-                                        series: widget.metric.series,
-                                        unit: widget.metric.unit,
+                                  RepaintBoundary(
+                                    key: _chartBoundaryKey,
+                                    child: Container(
+                                      color:
+                                          Theme.of(context).colorScheme.surface,
+                                      padding: const EdgeInsets.all(12),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Text(
+                                            widget.metric.title,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${widget.device.name} • ${widget.device.id} • ${_formatDate(from)} – ${_formatDate(to)}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            height: 320,
+                                            child: LayoutBuilder(
+                                              builder: (context, constraints) {
+                                                final chartSize = Size(
+                                                    constraints.maxWidth, 320);
+                                                final painter =
+                                                    _MetricHistoryPainter(
+                                                  buckets: buckets,
+                                                  series: widget.metric.series,
+                                                  unit: widget.metric.unit,
+                                                  visibleIoas: visibleIoas,
+                                                );
+                                                return Stack(
+                                                  clipBehavior: Clip.hardEdge,
+                                                  children: [
+                                                    Positioned.fill(
+                                                      child: GestureDetector(
+                                                        key: const ValueKey(
+                                                            'metric-history-plot'),
+                                                        behavior:
+                                                            HitTestBehavior
+                                                                .opaque,
+                                                        onTapUp: (details) {
+                                                          setState(() =>
+                                                              selectedSpot =
+                                                                  painter
+                                                                      .nearestSpot(
+                                                                details
+                                                                    .localPosition,
+                                                                chartSize,
+                                                              ));
+                                                        },
+                                                        child: CustomPaint(
+                                                          key: const ValueKey(
+                                                              'metric-history-chart'),
+                                                          painter: painter,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (selectedSpot
+                                                        case final spot?)
+                                                      _buildSpotTooltip(
+                                                        spot,
+                                                        constraints.maxWidth,
+                                                      ),
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 4,
+                                            children: [
+                                              for (final (index, series)
+                                                  in widget
+                                                      .metric.series.indexed)
+                                                _HistoryLegend(
+                                                  color: _historyColors[index %
+                                                      _historyColors.length],
+                                                  label: series.label,
+                                                  selected: visibleIoas
+                                                      .contains(series.ioa),
+                                                  onSelected: (visible) =>
+                                                      toggleSeries(
+                                                    series.ioa,
+                                                    visible,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            '${points.length} mẫu · ${buckets.length} thời điểm · UTC+7\n'
+                                            '${widget.metric.energy ? 'Điện năng hiển thị giá trị cuối mỗi phút.' : 'Công suất hiển thị trung bình mỗi phút; nội suy khi hai mẫu cách nhau không quá 2 phút.'}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Wrap(
-                                    spacing: 16,
-                                    runSpacing: 8,
-                                    children: [
-                                      for (final (index, series)
-                                          in widget.metric.series.indexed)
-                                        _HistoryLegend(
-                                          color: _historyColors[
-                                              index % _historyColors.length],
-                                          label: series.label,
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    '${points.length} mẫu · ${buckets.length} thời điểm · UTC+7\n'
-                                    '${widget.metric.energy ? 'Điện năng hiển thị giá trị cuối mỗi phút.' : 'Công suất hiển thị trung bình mỗi phút; nội suy khi hai mẫu cách nhau không quá 2 phút.'}',
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall,
                                   ),
                                 ],
                               ],
@@ -448,12 +601,55 @@ class _MetricHistoryDialogState extends State<_MetricHistoryDialog> {
         ),
       );
 
+  Widget _buildSpotTooltip(_MetricChartSpot spot, double chartWidth) {
+    const tooltipWidth = 188.0;
+    final left = (spot.position.dx + 12)
+        .clamp(8.0, math.max(8.0, chartWidth - tooltipWidth - 8))
+        .toDouble();
+    final top =
+        (spot.position.dy < 76 ? spot.position.dy + 12 : spot.position.dy - 68)
+            .clamp(8.0, 320 - 64)
+            .toDouble();
+    return Positioned(
+      left: left,
+      top: top,
+      width: tooltipWidth,
+      child: IgnorePointer(
+        child: Material(
+          elevation: 4,
+          borderRadius: BorderRadius.circular(8),
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(spot.label, style: Theme.of(context).textTheme.labelLarge),
+                Text('${spot.value.toStringAsFixed(3)} ${widget.metric.unit}'),
+                Text(_formatTimestamp(spot.time),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static DateTime _dateOnly(DateTime value) =>
       DateTime(value.year, value.month, value.day);
 
   static String _formatDate(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'
       '${value.month.toString().padLeft(2, '0')}/${value.year}';
+}
+
+String _formatTimestamp(DateTime utc) {
+  final local = utc.add(const Duration(hours: 7));
+  String pad(int value) => value.toString().padLeft(2, '0');
+  return '${pad(local.day)}/${pad(local.month)}/${local.year} '
+      '${pad(local.hour)}:${pad(local.minute)}';
 }
 
 const _historyColors = [
@@ -465,21 +661,69 @@ const _historyColors = [
 class _HistoryLegend extends StatelessWidget {
   final Color color;
   final String label;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
 
-  const _HistoryLegend({required this.color, required this.label});
+  const _HistoryLegend({
+    required this.color,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
 
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  Widget build(BuildContext context) => FilterChip(
+        selected: selected,
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        avatar: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: selected ? color : color.withValues(alpha: .35),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(width: 6),
-          Text(label),
-        ],
+        ),
+        label: Text(label),
+        onSelected: onSelected,
+      );
+}
+
+class _MetricChartSpot {
+  final String label;
+  final DateTime time;
+  final num value;
+  final Offset position;
+
+  const _MetricChartSpot({
+    required this.label,
+    required this.time,
+    required this.value,
+    required this.position,
+  });
+}
+
+class _MetricChartGeometry {
+  final Rect plot;
+  final double low, span;
+  final int firstTime, timeSpan;
+
+  const _MetricChartGeometry({
+    required this.plot,
+    required this.low,
+    required this.span,
+    required this.firstTime,
+    required this.timeSpan,
+  });
+
+  Offset point(DateTime time, num value) => Offset(
+        timeSpan == 0
+            ? plot.center.dx
+            : plot.left +
+                plot.width *
+                    (time.millisecondsSinceEpoch - firstTime) /
+                    timeSpan,
+        plot.bottom - plot.height * (value - low) / span,
       );
 }
 
@@ -487,23 +731,27 @@ class _MetricHistoryPainter extends CustomPainter {
   final List<DashboardHistoryBucket> buckets;
   final List<DashboardMetricSeries> series;
   final String unit;
+  final Set<int> visibleIoas;
 
   const _MetricHistoryPainter({
     required this.buckets,
     required this.series,
     required this.unit,
+    required this.visibleIoas,
   });
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  _MetricChartGeometry? _geometry(Size size) {
     const left = 54.0, right = 10.0, top = 14.0, bottom = 32.0;
     final plot =
         Rect.fromLTRB(left, top, size.width - right, size.height - bottom);
     final allValues = [
       for (final bucket in buckets)
-        ...bucket.values.values.where((value) => value.isFinite)
+        for (final item in series)
+          if (visibleIoas.contains(item.ioa))
+            if (bucket.values[item.ioa]?.isFinite ?? false)
+              bucket.values[item.ioa]!,
     ];
-    if (allValues.isEmpty) return;
+    if (allValues.isEmpty) return null;
     var low = allValues.reduce(math.min).toDouble();
     var high = allValues.reduce(math.max).toDouble();
     if (low == high) {
@@ -511,20 +759,53 @@ class _MetricHistoryPainter extends CustomPainter {
       low -= padding;
       high += padding;
     }
-    final span = high - low;
+    return _MetricChartGeometry(
+      plot: plot,
+      low: low,
+      span: high - low,
+      firstTime: buckets.first.time.millisecondsSinceEpoch,
+      timeSpan: buckets.last.time.millisecondsSinceEpoch -
+          buckets.first.time.millisecondsSinceEpoch,
+    );
+  }
+
+  _MetricChartSpot? nearestSpot(Offset position, Size size) {
+    final geometry = _geometry(size);
+    if (geometry == null) return null;
+    _MetricChartSpot? nearest;
+    var nearestDistance = 24.0;
+    for (final bucket in buckets) {
+      for (final item in series) {
+        if (!visibleIoas.contains(item.ioa)) continue;
+        final value = bucket.values[item.ioa];
+        if (value == null || !value.isFinite) continue;
+        final spot = geometry.point(bucket.time, value);
+        final distance = (position - spot).distance;
+        if (distance <= nearestDistance) {
+          nearestDistance = distance;
+          nearest = _MetricChartSpot(
+            label: item.label,
+            time: bucket.time,
+            value: value,
+            position: spot,
+          );
+        }
+      }
+    }
+    return nearest;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 54.0;
+    final geometry = _geometry(size);
+    if (geometry == null) return;
+    final plot = geometry.plot;
+    final high = geometry.low + geometry.span;
     const textStyle = TextStyle(
       color: Color(0xff64748b),
       fontSize: 10,
     );
-    final firstTime = buckets.first.time.millisecondsSinceEpoch;
-    final timeSpan = buckets.last.time.millisecondsSinceEpoch - firstTime;
-    double x(int index) => timeSpan == 0
-        ? plot.center.dx
-        : plot.left +
-            plot.width *
-                (buckets[index].time.millisecondsSinceEpoch - firstTime) /
-                timeSpan;
-    double y(num value) => plot.bottom - plot.height * (value - low) / span;
     final gridPaint = Paint()
       ..color = const Color(0xffdbe3e7)
       ..strokeWidth = 1;
@@ -532,7 +813,7 @@ class _MetricHistoryPainter extends CustomPainter {
       final ratio = index / 3;
       final dy = plot.top + plot.height * ratio;
       canvas.drawLine(Offset(plot.left, dy), Offset(plot.right, dy), gridPaint);
-      final value = high - span * ratio;
+      final value = high - geometry.span * ratio;
       _paintText(
         canvas,
         value.toStringAsFixed(1),
@@ -543,10 +824,11 @@ class _MetricHistoryPainter extends CustomPainter {
       );
     }
     for (final (seriesIndex, item) in series.indexed) {
+      if (!visibleIoas.contains(item.ioa)) continue;
       final color = _historyColors[seriesIndex % _historyColors.length];
       final line = Paint()
         ..color = color
-        ..strokeWidth = 2
+        ..strokeWidth = 1.2
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke;
@@ -558,13 +840,13 @@ class _MetricHistoryPainter extends CustomPainter {
           path = null;
           continue;
         }
-        final point = Offset(x(index), y(value));
+        final point = geometry.point(buckets[index].time, value);
         if (path == null) {
           path = Path()..moveTo(point.dx, point.dy);
         } else {
           path.lineTo(point.dx, point.dy);
         }
-        canvas.drawCircle(point, 2.2, Paint()..color = color);
+        canvas.drawCircle(point, 1.3, Paint()..color = color);
       }
       if (path != null) canvas.drawPath(path, line);
     }
@@ -625,5 +907,6 @@ class _MetricHistoryPainter extends CustomPainter {
   bool shouldRepaint(covariant _MetricHistoryPainter oldDelegate) =>
       buckets != oldDelegate.buckets ||
       series != oldDelegate.series ||
-      unit != oldDelegate.unit;
+      unit != oldDelegate.unit ||
+      visibleIoas != oldDelegate.visibleIoas;
 }

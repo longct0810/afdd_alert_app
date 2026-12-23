@@ -17,6 +17,14 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    if (name == "share_plus") {
+        afterEvaluate {
+            // share_plus 7.2.2 pins API 33; its AndroidX dependencies require API 34+.
+            extensions.configure<com.android.build.gradle.LibraryExtension> {
+                compileSdkVersion(36)
+            }
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {
