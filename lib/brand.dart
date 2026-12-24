@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 const appName = 'Amiss Mobile';
-const appVersion = 'v5.1.13m';
+const appVersion = 'v5.1.14-hotfixm';
 
 class AmissLogo extends StatelessWidget {
   const AmissLogo({super.key, this.size = 46});

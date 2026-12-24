@@ -520,7 +520,7 @@ class StationsRepository implements GridRepository {
                 : <Grant>{}
           },
           assets,
-          const [],
+          <Incident>[],
           {
             'Nhóm trạm': '${s['groupName'] ?? ''}',
             'Cảnh báo': alarms.isEmpty
