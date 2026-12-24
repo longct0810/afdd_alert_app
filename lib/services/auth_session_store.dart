@@ -39,6 +39,7 @@ class DeviceAuthSessionStore implements AuthSessionStore {
     }
 
     final id = decoded['id'];
+    final categoryId = decoded['categoryId'];
     final name = decoded['displayName'];
     final accountType = MobileAccountType.parse(decoded['accountType']);
     final token = decoded['accessToken'];
@@ -47,6 +48,8 @@ class DeviceAuthSessionStore implements AuthSessionStore {
         id.isEmpty ||
         name is! String ||
         accountType == null ||
+        accountType == MobileAccountType.ami &&
+            (categoryId is! String || categoryId.trim().isEmpty) ||
         (token is! String || token.isEmpty) &&
             (cookie is! String || cookie.isEmpty)) {
       await clearSession();
@@ -55,6 +58,7 @@ class DeviceAuthSessionStore implements AuthSessionStore {
 
     return AuthUser(
       id: id,
+      categoryId: categoryId is String ? categoryId : null,
       displayName: name,
       accountType: accountType,
       accessToken: token is String ? token : null,
@@ -72,6 +76,7 @@ class DeviceAuthSessionStore implements AuthSessionStore {
         key: _sessionKey,
         value: jsonEncode({
           'id': user.id,
+          'categoryId': user.categoryId,
           'displayName': user.displayName,
           'accountType': user.accountType.code,
           'accessToken': user.accessToken,

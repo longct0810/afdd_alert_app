@@ -9,9 +9,10 @@ class IncidentView extends StatefulWidget {
   final GridRepository repository;
   final ValueChanged<Asset> open;
   final ValueChanged<Incident> changed;
+  final bool localOnly;
   const IncidentView(
       this.site, this.event, this.repository, this.open, this.changed,
-      {super.key});
+      {super.key, this.localOnly = false});
   @override
   State<IncidentView> createState() => _IncidentViewState();
 }
@@ -69,8 +70,10 @@ class _IncidentViewState extends State<IncidentView> {
                     }
                     setState(() => busy = true);
                     try {
-                      final result = await widget.repository
-                          .advance(widget.site.id, e, '$action $text');
+                      final result = widget.localOnly
+                          ? e.advance('$action $text'.trim())
+                          : await widget.repository
+                              .advance(widget.site.id, e, '$action $text');
                       if (mounted) {
                         note.clear();
                         widget.changed(result);

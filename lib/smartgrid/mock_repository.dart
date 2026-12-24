@@ -197,43 +197,69 @@ class MockGridRepository implements GridRepository {
                 'Dòng trung tính', 'A', hours, [31, 34, 29, 39, 41, 45, 8, 6])
           ],
           command: 'Yêu cầu điều chỉnh cân tải'),
-      Asset(
-          'CT-$id',
-          home ? 'Điện năng hôm nay' : 'Công tơ tổng',
-          Module.meter,
-          'HES • MDMS',
-          home
-              ? '12,4 kWh'
-              : first
-                  ? '1.250 kWh'
-                  : '980 kWh',
-          {
-            if (home) ...{
-              'Điện áp': '223 V',
-              'Dòng điện': '5,2 A',
-              'Tần số': '50,01 Hz',
-              'cos φ': '0,95'
-            } else ...{
-              ...phases([38, 37, 39]),
-              'cos φ': '0,95',
-              'N Dòng điện': '2,1 A',
-              'Q phản kháng': '8,2 kvar'
+      if (home || profile != Profile.ami)
+        Asset(
+            'CT-$id',
+            home ? 'Điện năng hôm nay' : 'Công tơ tổng',
+            Module.meter,
+            'HES • MDMS',
+            home
+                ? '12,4 kWh'
+                : first
+                    ? '1.250 kWh'
+                    : '980 kWh',
+            {
+              if (home) ...{
+                'Điện áp': '223 V',
+                'Dòng điện': '5,2 A',
+                'Tần số': '50,01 Hz',
+                'cos φ': '0,95'
+              } else ...{
+                ...phases([38, 37, 39]),
+                'cos φ': '0,95',
+                'N Dòng điện': '2,1 A',
+                'Q phản kháng': '8,2 kvar'
+              },
+              'Công suất': home ? '1,1 kW' : '25 kW',
+              'Nguồn': 'Có điện'
             },
-            'Công suất': home ? '1,1 kW' : '25 kW',
-            'Nguồn': 'Có điện'
-          },
-          home ? [1, 2, 1, 3, 2, 4] : [18, 24, 21, 35, 28, 25],
-          trends: [
-            Trend(
-                'Điện năng 7 ngày',
-                'kWh',
-                days,
-                home
-                    ? [14, 17, 12, 13, 18, 16, 15]
-                    : first
-                        ? [1080, 1250, 990, 1120, 1300, 1040, 1250]
-                        : [880, 920, 850, 940, 910, 965, 980])
-          ]),
+            home ? [1, 2, 1, 3, 2, 4] : [18, 24, 21, 35, 28, 25],
+            trends: [
+              Trend(
+                  'Điện năng 7 ngày',
+                  'kWh',
+                  days,
+                  home
+                      ? [14, 17, 12, 13, 18, 16, 15]
+                      : first
+                          ? [1080, 1250, 990, 1120, 1300, 1040, 1250]
+                          : [880, 920, 850, 940, 910, 965, 980])
+            ]),
+      if (profile == Profile.ami)
+        for (final (i, code) in [
+          'CT-01',
+          'CT-02',
+          'CT-03',
+          'CT-04',
+          'CT-05',
+          'CT-06',
+          'CT-07',
+          'CT-08'
+        ].indexed)
+          Asset(
+            code,
+            'Công tơ ${i + 1}',
+            Module.meter,
+            'DCU AMI',
+            i == 7 ? 'Mất kết nối' : 'Trực tuyến',
+            {
+              'Kết nối': i == 7 ? 'Mất kết nối' : 'Trực tuyến',
+              'Dữ liệu hôm nay': i < 5 ? 'Có dữ liệu' : 'Chưa có dữ liệu',
+              'Điện năng hôm nay': i < 5 ? '${32 + i} kWh' : '—',
+              'Đơn vị': 'Nhà máy May Alpha',
+            },
+            flat,
+          ),
       if (!home)
         Asset(
             'LO-$id',

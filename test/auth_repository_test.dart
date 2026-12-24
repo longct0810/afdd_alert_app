@@ -25,13 +25,14 @@ void main() {
       });
       return http.Response.bytes(
           utf8.encode(
-            '{"user":{"mataikhoan":7,"loaitaikhoan_mb":0,"tennguoidung":"Hà"},"accessToken":"jwt"}',
+            '{"user":{"mataikhoan":7,"loaitaikhoan_mb":0,"tennguoidung":"Hà","danhmucid":"001"},"accessToken":"jwt"}',
           ),
           200);
     });
     final user = await SmartGridAuthRepository(client: client).signIn(login);
     expect(user.id, '7');
     expect(user.displayName, 'Hà');
+    expect(user.categoryId, '001');
     expect(user.accessToken, 'jwt');
     expect(user.accountType, MobileAccountType.stationTechnician);
     expect(user.role, UserRole.manager);
@@ -53,6 +54,7 @@ void main() {
                 'ok': true,
                 'mataikhoan': 7,
                 'ten': 'Operator',
+                'danhmucid': '001001002001',
                 'loaitaikhoan_mb': category,
               }
             ]),
@@ -62,6 +64,7 @@ void main() {
       final user = await SmartGridAuthRepository(client: client).signIn(login);
       expect(user.sessionCookie, 'sid=test');
       expect(user.accountType, expectedType);
+      expect(user.categoryId, '001001002001');
       expect(
         user.role,
         expectedType == MobileAccountType.dreamHome
@@ -81,6 +84,9 @@ void main() {
       http.Response('{"accessToken":"jwt"}', 200),
       http.Response(
           '{"user":{"mataikhoan":7,"loaitaikhoan_mb":99},"accessToken":"jwt"}',
+          200),
+      http.Response(
+          '{"user":{"mataikhoan":7,"loaitaikhoan_mb":1},"accessToken":"jwt"}',
           200),
     ]) {
       final repository = SmartGridAuthRepository(

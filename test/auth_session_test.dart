@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const user = AuthUser(
   id: '7',
+  categoryId: '001001002001',
   displayName: 'Operator',
   accountType: MobileAccountType.stationTechnician,
   accessToken: 'jwt',
@@ -57,6 +58,7 @@ void main() {
 
     final restored = await store.readSession();
     expect(restored?.id, user.id);
+    expect(restored?.categoryId, user.categoryId);
     expect(restored?.accessToken, user.accessToken);
     expect(restored?.accountType, user.accountType);
     expect(await store.readAccount(), 'operator');

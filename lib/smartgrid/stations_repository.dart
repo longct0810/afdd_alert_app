@@ -17,6 +17,117 @@ class StationApiException implements Exception {
       };
 }
 
+class AmiQualityGroup {
+  final String categoryId;
+  final String name;
+  final int onlineCount;
+  final int successfulReads;
+  final int noDataCount;
+  final int totalPoints;
+  final double? dataPercent;
+  final double? onlinePercent;
+
+  const AmiQualityGroup({
+    required this.categoryId,
+    required this.name,
+    required this.onlineCount,
+    required this.successfulReads,
+    required this.noDataCount,
+    required this.totalPoints,
+    required this.dataPercent,
+    required this.onlinePercent,
+  });
+
+  factory AmiQualityGroup.fromJson(Map<String, dynamic> json) {
+    final categoryId = json['danhmucid']?.toString().trim() ?? '';
+    if (categoryId.isEmpty) {
+      throw const FormatException('Thiếu mã danh mục thống kê AMI.');
+    }
+    return AmiQualityGroup(
+      categoryId: categoryId,
+      name: json['tendanhmuc']?.toString().trim() ?? '',
+      onlineCount: _amiCount(json, 'tongonline'),
+      successfulReads: _amiCount(json, 'docthanhcong'),
+      noDataCount: _amiCount(json, 'chuacodulieu'),
+      totalPoints: _amiCount(json, 'tongdiemdo'),
+      dataPercent: _amiPercent(
+          json['tyle'] ?? json['tyledocthanhcong'], 'tyle/tyledocthanhcong'),
+      onlinePercent: _amiPercent(json['tyleonline'], 'tyleonline'),
+    );
+  }
+}
+
+class AmiMissingMeter {
+  final String id;
+  final String categoryId;
+  final String customerName;
+  final String meterNumber;
+  final String? meterCode;
+  final String categoryName;
+  final int dataCode;
+  final String? connectionCode;
+
+  const AmiMissingMeter({
+    required this.id,
+    required this.categoryId,
+    required this.customerName,
+    required this.meterNumber,
+    required this.meterCode,
+    required this.categoryName,
+    required this.dataCode,
+    required this.connectionCode,
+  });
+
+  factory AmiMissingMeter.fromJson(Map<String, dynamic> json, int index) {
+    final categoryId = json['code']?.toString().trim() ?? '';
+    if (categoryId.isEmpty) {
+      throw const FormatException('Thiếu mã danh mục của điểm đo lỗi.');
+    }
+    final meterNumber = json['socongto']?.toString().trim() ?? '';
+    final meterCode = json['macot']?.toString().trim();
+    final id = meterNumber.isNotEmpty
+        ? meterNumber
+        : meterCode != null && meterCode.isNotEmpty
+            ? meterCode
+            : '$categoryId-$index';
+    return AmiMissingMeter(
+      id: id,
+      categoryId: categoryId,
+      customerName: json['tenkhachhang']?.toString().trim() ?? '',
+      meterNumber: meterNumber,
+      meterCode: meterCode,
+      categoryName: json['tendanhmuc']?.toString().trim() ?? '',
+      dataCode: _amiCount(json, 'codulieu'),
+      connectionCode: json['ketnoi']?.toString(),
+    );
+  }
+}
+
+class AmiQualityReport {
+  final List<AmiQualityGroup> groups;
+  final List<AmiQualityGroup> units;
+  const AmiQualityReport({required this.groups, required this.units});
+}
+
+int _amiCount(Map<String, dynamic> row, String field) {
+  final value = row[field];
+  if (value is num && value.isFinite) return value.toInt();
+  final parsed = int.tryParse(value?.toString().trim() ?? '');
+  if (parsed == null) {
+    throw FormatException('Trường thống kê AMI không hợp lệ: $field.');
+  }
+  return parsed;
+}
+
+double? _amiPercent(Object? value, String field) {
+  if (value == null || value.toString().trim().isEmpty) return null;
+  final parsed = value is num ? value.toDouble() : double.tryParse('$value');
+  if (parsed == null || !parsed.isFinite) {
+    throw FormatException('Tỷ lệ AMI không hợp lệ: $field.');
+  }
+  return parsed;
+}
+
 /// Uses the login JWT retained in AuthUser for every subsequent request.
 class StationsRepository implements GridRepository {
   final AuthUser user;
@@ -26,7 +137,7 @@ class StationsRepository implements GridRepository {
   StationsRepository(this.user,
       {this.client, this.baseUrl = SmartGridAuthRepository.baseUrl});
 
-  Future<dynamic> _request(String path, {Map<String, String>? body}) async {
+  Future<dynamic> _request(String path, {Map<String, dynamic>? body}) async {
     final token = user.accessToken;
     if (token == null || token.trim().isEmpty) {
       throw const StationApiException(401);
@@ -63,6 +174,84 @@ class StationsRepository implements GridRepository {
 
   Future<List<DeviceReading>> loadDeviceData(String code, String deviceId) =>
       loadSnapshot(code, deviceId);
+
+  Future<AmiQualityReport> loadAmiQualityReport({DateTime? at}) async {
+    final requestAt = at ?? DateTime.now();
+    final response = await _request('/api/thongkechatluong',
+        body: _amiPayload(user.categoryId, requestAt));
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException(
+          'Dữ liệu thống kê chất lượng AMI không hợp lệ.');
+    }
+    final groups = _amiRows(response['cv_1'] ?? response['rows1'], 'cv_1')
+        .map(AmiQualityGroup.fromJson)
+        .toList();
+    final units = _amiRows(response['cv_2'] ?? response['rows2'], 'cv_2')
+        .map(AmiQualityGroup.fromJson)
+        .toList();
+    return AmiQualityReport(groups: groups, units: units);
+  }
+
+  Future<List<AmiMissingMeter>> loadAmiMissingData(
+      String categoryId, DateTime at,
+      {String cursor = 'cv_1'}) async {
+    final response =
+        await _request('/api/thongkechatluong_getdiemdoloi', body: {
+      ..._amiPayload(categoryId, at),
+      'v_phanbiet': cursor,
+    });
+    final rows = switch (response) {
+      List<dynamic> list => list,
+      Map<String, dynamic> map =>
+        map['cv_1'] ?? map['rows1'] ?? map['rows'] ?? const <dynamic>[],
+      _ =>
+        throw const FormatException('Danh sách điểm đo lỗi AMI không hợp lệ.')
+    };
+    if (rows is! List) {
+      throw const FormatException('Danh sách điểm đo lỗi AMI không hợp lệ.');
+    }
+    final meters = <AmiMissingMeter>[];
+    for (final (index, row) in rows.indexed) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Bản ghi điểm đo lỗi AMI không hợp lệ.');
+      }
+      final meter = AmiMissingMeter.fromJson(row, index);
+      if (meter.dataCode == 0) meters.add(meter);
+    }
+    return meters;
+  }
+
+  Map<String, dynamic> _amiPayload(String? categoryId, DateTime at) {
+    final category = categoryId?.trim() ?? '';
+    if (category.isEmpty) {
+      throw const FormatException(
+          'Tài khoản chưa có mã danh mục AMI. Hãy đăng nhập lại.');
+    }
+    final accountId = int.tryParse(user.id);
+    if (accountId == null) {
+      throw const FormatException('Mã tài khoản AMI không hợp lệ.');
+    }
+    return {
+      'v_danhmucid': category,
+      'v_ngay': _apiDate(at),
+      'v_starttime': '00:00',
+      'v_currenttime':
+          '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}',
+      'v_mataikhoan': accountId,
+    };
+  }
+
+  static List<Map<String, dynamic>> _amiRows(Object? value, String cursor) {
+    if (value is! List) {
+      throw FormatException('Thiếu dữ liệu thống kê AMI $cursor.');
+    }
+    return value.map((row) {
+      if (row is! Map<String, dynamic>) {
+        throw FormatException('Bản ghi thống kê AMI $cursor không hợp lệ.');
+      }
+      return row;
+    }).toList();
+  }
 
   Future<List<DashboardHistoryPoint>> loadDashboardHistory(
     String deviceId,
@@ -207,6 +396,9 @@ class StationsRepository implements GridRepository {
     return (results[0]['stations'] as List)
         .cast<Map<String, dynamic>>()
         .map((s) {
+      final module = user.accountType == MobileAccountType.ami
+          ? Module.meter
+          : Module.station;
       final summary = overview[s['code'].toString()];
       final lastSeen = summary?['lastSeen'];
       final stale = lastSeen is num &&
@@ -244,7 +436,7 @@ class StationsRepository implements GridRepository {
           .map((d) => Asset(
               d['id_thietbi'].toString().trim(),
               d['name'].toString(),
-              Module.station,
+              module,
               d['loaithietbi'].toString().trim().toUpperCase(),
               label, const {}, const []))
           .toList();
@@ -257,7 +449,11 @@ class StationsRepository implements GridRepository {
           lastSeen is num
               ? '$label • ${DateTime.fromMillisecondsSinceEpoch(lastSeen.toInt()).toLocal()}'
               : label,
-          {Module.station: <Grant>{}},
+          {
+            module: user.accountType == MobileAccountType.ami
+                ? {Grant.acknowledge, Grant.assign, Grant.resolve}
+                : <Grant>{}
+          },
           assets,
           const [],
           {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:afdd_alert_app/smartgrid/stations_repository.dart';
+import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,6 +12,202 @@ void main() {
       displayName: 'Operator',
       accountType: MobileAccountType.stationTechnician,
       accessToken: 'jwt');
+  test('AMI accounts are scoped to the metering module', () async {
+    const amiUser = AuthUser(
+        id: 'ami',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo =
+        StationsRepository(amiUser, client: MockClient((request) async {
+      final station = {
+        'code': '001',
+        'name': 'Đơn vị AMI',
+        'devices': [
+          {'id_thietbi': '42', 'name': 'Công tơ 42', 'loaithietbi': 'AMI'}
+        ]
+      };
+      return http.Response.bytes(
+          utf8.encode(jsonEncode(request.url.path.endsWith('/overview')
+              ? {
+                  'stations': [
+                    {
+                      'code': '001',
+                      'state': 'fresh',
+                      'lastSeen': DateTime.now().millisecondsSinceEpoch
+                    }
+                  ]
+                }
+              : {
+                  'stations': [station]
+                })),
+          200);
+    }));
+
+    final site = (await repo.load()).single;
+    expect(site.devices(Module.meter).single.name, 'Công tơ 42');
+    expect(site.devices(Module.station), isEmpty);
+    expect(site.access[Module.meter],
+        {Grant.acknowledge, Grant.assign, Grant.resolve});
+  });
+  test('AMI quality calls use the login category and parse both cursors',
+      () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final requests = <http.Request>[];
+    final repo =
+        StationsRepository(amiUser, client: MockClient((request) async {
+      requests.add(request);
+      expect(request.method, 'POST');
+      expect(request.headers['authorization'], 'Bearer jwt');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (request.url.path == '/api/thongkechatluong') {
+        expect(body, {
+          'v_danhmucid': '001001002001',
+          'v_ngay': '24/12/2026',
+          'v_starttime': '00:00',
+          'v_currenttime': '09:23',
+          'v_mataikhoan': 1,
+        });
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'cv_1': [
+                {
+                  'danhmucid': '001001002001003',
+                  'tendanhmuc': 'CHỢ LONG BIÊN',
+                  'tongonline': '10',
+                  'docthanhcong': '593',
+                  'chuacodulieu': '9',
+                  'tongdiemdo': '602',
+                  'tyle': '98.50',
+                  'tyleonline': '1.66',
+                }
+              ],
+              'cv_2': [
+                {
+                  'danhmucid': '001001002001',
+                  'tendanhmuc': 'ĐIỆN LỰC TỪ LIÊM',
+                  'tongonline': '10',
+                  'chuacodulieu': '9',
+                  'docthanhcong': '600',
+                  'tongdiemdo': '609',
+                  'tyleonline': '1.64',
+                  'tyledocthanhcong': '98.52',
+                }
+              ]
+            })),
+            200);
+      }
+
+      expect(request.url.path, '/api/thongkechatluong_getdiemdoloi');
+      expect(body, {
+        'v_danhmucid': '001001002001003',
+        'v_ngay': '24/12/2026',
+        'v_starttime': '00:00',
+        'v_currenttime': '09:23',
+        'v_mataikhoan': 1,
+        'v_phanbiet': 'cv_1',
+      });
+      return http.Response.bytes(
+          utf8.encode(jsonEncode([
+            {
+              'code': '001001002001003',
+              'tenkhachhang': 'C test',
+              'socongto': '123456782',
+              'macot': null,
+              'codulieu': 0,
+              'ketnoi': '4',
+              'tendanhmuc': 'CHỢ LONG BIÊN',
+            },
+            {
+              'code': '001001002001003',
+              'tenkhachhang': 'Đã có dữ liệu',
+              'socongto': '123456783',
+              'codulieu': 1,
+              'ketnoi': null,
+            }
+          ])),
+          200);
+    }));
+
+    final report =
+        await repo.loadAmiQualityReport(at: DateTime(2026, 12, 24, 9, 23));
+    expect(report.groups.single.name, 'CHỢ LONG BIÊN');
+    expect(report.groups.single.successfulReads, 593);
+    expect(report.groups.single.dataPercent, 98.5);
+    expect(report.units.single.onlinePercent, 1.64);
+
+    final missing = await repo.loadAmiMissingData(
+        report.groups.single.categoryId, DateTime(2026, 12, 24, 9, 23));
+    expect(missing, hasLength(1));
+    expect(missing.single.id, '123456782');
+    expect(missing.single.customerName, 'C test');
+    expect(missing.single.connectionCode, '4');
+    expect(requests, hasLength(2));
+  });
+  test('AMI stats do not send requests without the account category', () async {
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'),
+        client:
+            MockClient((_) async => throw StateError('Unexpected request')));
+    await expectLater(repo.loadAmiQualityReport(), throwsFormatException);
+  });
+  test('AMI parser accepts backend rows1 and rows2 cursor response', () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(amiUser, client: MockClient((request) {
+      final response = request.url.path.endsWith('getdiemdoloi')
+          ? {'rows1': <dynamic>[]}
+          : {
+              'rows1': [
+                {
+                  'danhmucid': '001001002001003',
+                  'tendanhmuc': 'CHỢ LONG BIÊN',
+                  'tongonline': 10,
+                  'docthanhcong': 593,
+                  'chuacodulieu': 9,
+                  'tongdiemdo': 602,
+                  'tyle': 98.5,
+                  'tyleonline': 1.66,
+                }
+              ],
+              'rows2': [
+                {
+                  'danhmucid': '001001002001',
+                  'tendanhmuc': 'ĐIỆN LỰC TỪ LIÊM',
+                  'tongonline': 10,
+                  'docthanhcong': 600,
+                  'chuacodulieu': 9,
+                  'tongdiemdo': 609,
+                  'tyledocthanhcong': 98.52,
+                  'tyleonline': 1.64,
+                }
+              ]
+            };
+      return Future.value(
+          http.Response.bytes(utf8.encode(jsonEncode(response)), 200));
+    }));
+
+    final report = await repo.loadAmiQualityReport();
+    expect(report.groups.single.categoryId, '001001002001003');
+    expect(report.units.single.name, 'ĐIỆN LỰC TỪ LIÊM');
+    expect(
+        await repo.loadAmiMissingData(
+            report.groups.single.categoryId, DateTime(2026, 12, 24)),
+        isEmpty);
+  });
   test(
       'reuses login token for profile, directory and summary without inventing device readings',
       () async {

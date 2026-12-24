@@ -7,6 +7,7 @@ import '../models/afdd_models.dart';
 
 class AuthUser {
   final String id;
+  final String? categoryId;
   final String? accessToken;
   final String? sessionCookie;
   final String displayName;
@@ -14,6 +15,7 @@ class AuthUser {
 
   const AuthUser({
     required this.id,
+    this.categoryId,
     this.accessToken,
     this.sessionCookie,
     required this.displayName,
@@ -130,8 +132,16 @@ class SmartGridAuthRepository implements AuthRepository {
           throw const AuthException(
               'Tài khoản chưa có loại tài khoản được hỗ trợ.');
         }
+        final categoryId = user['danhmucid'] is String
+            ? (user['danhmucid'] as String).trim()
+            : null;
+        if (accountType == MobileAccountType.ami &&
+            (categoryId == null || categoryId.isEmpty)) {
+          throw const AuthException('Tài khoản AMI chưa được cấp mã danh mục.');
+        }
         return AuthUser(
           id: id.toString(),
+          categoryId: categoryId,
           accessToken: token,
           sessionCookie: cookie,
           displayName: name is String && name.trim().isNotEmpty

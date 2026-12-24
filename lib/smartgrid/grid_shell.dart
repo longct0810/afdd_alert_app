@@ -15,6 +15,7 @@ import '../services/auth_session_store.dart';
 import 'electrical.dart';
 import 'art.dart';
 import 'dashboard.dart';
+import 'ami_dashboard.dart';
 import 'package:material_ui/material_ui.dart';
 import '../services/auth_repository.dart';
 import '../screens/role_selector_screen.dart';
@@ -225,6 +226,14 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       : widget.profile == Profile.home;
   bool get demo => repo is MockGridRepository;
   Future<List<Site>> loadSites() async {
+    if (ami && repo is StationsRepository) {
+      return [
+        Site(widget.user?.categoryId ?? 'ami',
+            widget.user?.displayName ?? 'AMI', '', {
+          Module.meter: {Grant.acknowledge, Grant.assign, Grant.resolve}
+        }, [], [], {})
+      ];
+    }
     try {
       return await repo.load();
     } on StationApiException catch (error) {
@@ -238,9 +247,14 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
 
   List<Incident> get active =>
       site.events.where((e) => e.stage != Stage.closed).toList();
+  bool get ami =>
+      widget.user?.accountType == MobileAccountType.ami ||
+      (widget.user == null && widget.profile == Profile.ami);
   List<String> get labels => home
       ? ['Nhà', 'Thiết bị', 'Cảnh báo', 'Điện năng', 'Cá nhân']
-      : ['Tổng quan', 'Hệ thống', 'Cảnh báo', 'Biểu đồ', 'Cá nhân'];
+      : ami
+          ? ['Tổng quan', 'Phiếu yêu cầu', 'Điểm đo', 'Biểu đồ', 'Tài khoản']
+          : ['Tổng quan', 'Hệ thống', 'Cảnh báo', 'Biểu đồ', 'Cá nhân'];
   void go(Object item) => setState(() => path.add(item));
   void reset(int t) {
     tab = t;
@@ -278,8 +292,9 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       return AfddMqttScreen(
           user: widget.user!, sessionStore: widget.sessionStore);
     }
-    if (home)
+    if (home) {
       return DreamhomeScreen(repository: homeRepository, user: widget.user);
+    }
     final scheme = ColorScheme.fromSeed(
             seedColor: home ? const Color(0xff126b64) : const Color(0xff278ded),
             brightness: dark ? Brightness.dark : Brightness.light)
@@ -491,10 +506,15 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                                       NavigationDestination(
                                           icon: Icon([
                                             Icons.dashboard_outlined,
-                                            home
-                                                ? Icons.electrical_services
-                                                : Icons.hub_outlined,
-                                            Icons.notifications_active_outlined,
+                                            ami
+                                                ? Icons.assignment_outlined
+                                                : home
+                                                    ? Icons.electrical_services
+                                                    : Icons.hub_outlined,
+                                            ami
+                                                ? Icons.speed_outlined
+                                                : Icons
+                                                    .notifications_active_outlined,
                                             home
                                                 ? Icons.bar_chart
                                                 : Icons.show_chart,
@@ -523,7 +543,8 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                       path[j] = next;
                     }
                   }
-                }))
+                }),
+            localOnly: ami)
       ];
     }
     if (item is Asset) return detail(item);
@@ -546,6 +567,23 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
             chartsPage()
           ],
         _ => account(),
+      };
+    }
+    if (ami) {
+      return switch (tab) {
+        0 => [
+            AmiOverview(
+                site: site,
+                repository: repo is StationsRepository
+                    ? repo as StationsRepository
+                    : null,
+                dataRevision: dataRevision,
+                createTicket: (point) => createAmiTicket(point))
+          ],
+        1 => amiTickets(),
+        2 => system(),
+        3 => [chartsPage()],
+        _ => account()
       };
     }
     return switch (tab) {
@@ -603,6 +641,42 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           : [chartsPage()],
       _ => account()
     };
+  }
+
+  List<Widget> amiTickets() => [
+        heading('Phiếu yêu cầu xử lý'),
+        Wrap(spacing: 8, children: [
+          for (final value in [true, false])
+            ChoiceChip(
+                label: Text(value ? 'Đang mở' : 'Tất cả'),
+                selected: onlyOpen == value,
+                onSelected: (_) => setState(() => onlyOpen = value))
+        ]),
+        if ((onlyOpen ? active : site.events).isEmpty)
+          const Panel(Text('Chưa có phiếu yêu cầu xử lý.')),
+        for (final incident in onlyOpen ? active : site.events) event(incident)
+      ];
+
+  Future<void> createAmiTicket(AmiMeterPoint point) async {
+    final request = await requestAmiTicket(context, point);
+    if (request == null || !mounted) return;
+    final now = DateTime.now();
+    final ticket = Incident(
+        'AMI-${now.millisecondsSinceEpoch}',
+        point.asset.id,
+        'Yêu cầu xử lý mất dữ liệu',
+        '${now.hour.toString().padLeft(2, '0')}:'
+            '${now.minute.toString().padLeft(2, '0')}',
+        '${request.description}\nNhân viên hiện trường: ${request.assignee}',
+        history: ['Đã tạo phiếu • ${request.assignee}']);
+    setState(() {
+      if (site.assets.every((asset) => asset.id != point.asset.id)) {
+        site.assets.add(point.asset);
+      }
+      site.events.insert(0, ticket);
+      onlyOpen = true;
+      path.add(ticket);
+    });
   }
 
   List<Widget> liveOverview() {
@@ -789,7 +863,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   }
 
   List<Widget> events() => [
-        heading('Cảnh báo'),
+        heading(ami ? 'Phiếu yêu cầu xử lý' : 'Cảnh báo'),
         Wrap(spacing: 8, children: [
           for (final v in [true, false])
             ChoiceChip(
@@ -798,7 +872,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                 onSelected: (_) => setState(() => onlyOpen = v))
         ]),
         if ((onlyOpen ? active : site.events).isEmpty)
-          const Text('Không có cảnh báo.'),
+          Text(ami ? 'Không có phiếu đang mở.' : 'Không có cảnh báo.'),
         for (final e in onlyOpen ? active : site.events) event(e)
       ];
   Widget chartsPage() => repo is StationsRepository

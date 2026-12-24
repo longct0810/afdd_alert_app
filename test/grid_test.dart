@@ -2,6 +2,7 @@ import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:afdd_alert_app/smartgrid/mock_repository.dart';
 import 'package:afdd_alert_app/smartgrid/grid_shell.dart';
 import 'package:afdd_alert_app/smartgrid/modules.dart';
+import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,6 +50,72 @@ void main() {
     expect(find.text('Đống Đa • TBA 02'), findsOneWidget);
     expect(find.text('54% tải'), findsOneWidget);
   });
+  testWidgets('AMI overview reports connectivity and missing daily readings',
+      (t) async {
+    const user = AuthUser(
+        id: 'ami', displayName: 'AMI', accountType: MobileAccountType.ami);
+    await t.pumpWidget(MaterialApp(
+        home: GridShell(
+            user: user, repository: MockGridRepository(Profile.ami))));
+    await t.pumpAndSettle();
+
+    expect(find.text('Tình trạng điểm đo hôm nay'), findsOneWidget);
+    expect(find.text('Kết nối: 7/8'), findsOneWidget);
+    expect(find.text('Có dữ liệu: 5/8'), findsOneWidget);
+    expect(find.text('Điểm đo chưa có dữ liệu trong ngày'), findsOneWidget);
+    expect(find.text('Công tơ 6'), findsOneWidget);
+    expect(find.text('Công tơ 8'), findsOneWidget);
+
+    await t.tap(find.byType(NavigationDestination).at(1));
+    await t.pumpAndSettle();
+    expect(find.text('Phiếu yêu cầu xử lý'), findsOneWidget);
+    expect(find.text('Thiếu 2 công tơ'), findsOneWidget);
+  });
+  testWidgets('AMI request can be created, accepted, processed and closed',
+      (t) async {
+    await t
+        .pumpWidget(const MaterialApp(home: GridShell(profile: Profile.ami)));
+    await t.pumpAndSettle();
+
+    final createButton =
+        find.widgetWithText(FilledButton, 'Tạo phiếu yêu cầu xử lý').first;
+    await t.scrollUntilVisible(createButton, 180,
+        scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await t.tap(createButton);
+    await t.pumpAndSettle();
+    expect(find.text('Nhân viên hiện trường'), findsOneWidget);
+
+    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đội hiện trường 1').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).last, 'Kiểm tra modem AMI');
+    await t.tap(find.widgetWithText(FilledButton, 'Tạo phiếu'));
+    await t.pumpAndSettle();
+
+    expect(find.text('Yêu cầu xử lý mất dữ liệu'), findsOneWidget);
+    expect(find.text('Đã tạo phiếu • Đội hiện trường 1'), findsOneWidget);
+    for (final action in [
+      'Tiếp nhận',
+      'Giao việc',
+      'Xác minh kết quả',
+      'Đóng phiếu'
+    ]) {
+      if (action != 'Tiếp nhận') {
+        await t.scrollUntilVisible(find.byType(TextField), 150,
+            scrollable: find.byType(Scrollable).first);
+        await t.enterText(find.byType(TextField), 'Đã kiểm tra hiện trường');
+      }
+      final actionButton = find.widgetWithText(FilledButton, action);
+      await t.scrollUntilVisible(actionButton, 150,
+          scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      await t.tap(actionButton);
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Đã đóng'), findsOneWidget);
+  });
   test('Access is scoped and stale updates are rejected', () async {
     final repo = MockGridRepository(Profile.technician);
     final sites = await repo.load();
@@ -81,7 +148,8 @@ void main() {
           await t.pumpAndSettle();
         }
       }
-      for (final i in [1, 2, 3, 4, 0]) {
+      final indexes = p == Profile.home ? [1, 2, 3, 0] : [1, 2, 3, 4, 0];
+      for (final i in indexes) {
         await t.tap(find.byType(NavigationDestination).at(i));
         await t.pumpAndSettle();
       }
