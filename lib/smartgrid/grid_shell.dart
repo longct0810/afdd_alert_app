@@ -16,6 +16,8 @@ import 'electrical.dart';
 import 'art.dart';
 import 'dashboard.dart';
 import 'ami_dashboard.dart';
+import 'ami_alerts.dart';
+import 'ami_tickets.dart';
 import 'package:material_ui/material_ui.dart';
 import '../services/auth_repository.dart';
 import '../screens/role_selector_screen.dart';
@@ -91,6 +93,24 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     });
     try {
       final rows = await loadSites();
+      final previousSites = <String, Site>{
+        for (final oldSite in loadedSites ?? <Site>[]) oldSite.id: oldSite,
+        if (hasSite) site.id: site
+      };
+      final Map<String, List<Incident>> localTicketsBySite = {
+        for (final oldSite in previousSites.values)
+          oldSite.id: oldSite.events
+              .where((Incident event) => event.id.startsWith('AMI-'))
+              .toList()
+      };
+      for (final newSite in rows) {
+        final newEventIds =
+            newSite.events.map((Incident event) => event.id).toSet();
+        final localTickets =
+            localTicketsBySite[newSite.id] ?? const <Incident>[];
+        newSite.events.insertAll(0,
+            localTickets.where((Incident event) => newEventIds.add(event.id)));
+      }
       if (mounted) {
         setState(() {
           loadedSites = rows;
@@ -253,7 +273,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   List<String> get labels => home
       ? ['Nhà', 'Thiết bị', 'Cảnh báo', 'Điện năng', 'Cá nhân']
       : ami
-          ? ['Tổng quan', 'Phiếu yêu cầu', 'Điểm đo', 'Biểu đồ', 'Tài khoản']
+          ? ['Tổng quan', 'Phiếu yêu cầu', 'Điểm đo', 'Cảnh báo', 'Tài khoản']
           : ['Tổng quan', 'Hệ thống', 'Cảnh báo', 'Biểu đồ', 'Cá nhân'];
   void go(Object item) => setState(() => path.add(item));
   void reset(int t) {
@@ -515,9 +535,11 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                                                 ? Icons.speed_outlined
                                                 : Icons
                                                     .notifications_active_outlined,
-                                            home
-                                                ? Icons.bar_chart
-                                                : Icons.show_chart,
+                                            ami
+                                                ? Icons.warning_amber_rounded
+                                                : home
+                                                    ? Icons.bar_chart
+                                                    : Icons.show_chart,
                                             Icons.person_outline
                                           ][i]),
                                           label: l)
@@ -578,14 +600,19 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                     ? repo as StationsRepository
                     : null,
                 dataRevision: dataRevision,
+                tickets: site.events
+                    .where((incident) => incident.id.startsWith('AMI-'))
+                    .toList(),
+                openTicket: go,
                 createTicket: (point) => createAmiTicket(point))
           ],
         1 => amiTickets(),
         2 => system(),
-        3 => [chartsPage()],
+        3 => [amiAlertsPage()],
         _ => account()
       };
     }
+
     return switch (tab) {
       0
           when repo is StationsRepository &&
@@ -643,19 +670,34 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     };
   }
 
-  List<Widget> amiTickets() => [
-        heading('Phiếu yêu cầu xử lý'),
-        Wrap(spacing: 8, children: [
-          for (final value in [true, false])
-            ChoiceChip(
-                label: Text(value ? 'Đang mở' : 'Tất cả'),
-                selected: onlyOpen == value,
-                onSelected: (_) => setState(() => onlyOpen = value))
-        ]),
-        if ((onlyOpen ? active : site.events).isEmpty)
-          const Panel(Text('Chưa có phiếu yêu cầu xử lý.')),
-        for (final incident in onlyOpen ? active : site.events) event(incident)
-      ];
+  List<Widget> amiTickets() {
+    final tickets = onlyOpen ? active : site.events;
+    return [
+      Row(children: [
+        Expanded(child: heading('Phiếu yêu cầu xử lý')),
+        Text('${tickets.length} phiếu',
+            style: Theme.of(context).textTheme.bodySmall)
+      ]),
+      Wrap(spacing: 8, children: [
+        for (final value in [true, false])
+          ChoiceChip(
+              label: Text(value
+                  ? 'Đang mở (${active.length})'
+                  : 'Tất cả (${site.events.length})'),
+              selected: onlyOpen == value,
+              onSelected: (_) => setState(() => onlyOpen = value))
+      ]),
+      if (tickets.isEmpty)
+        const Panel(Column(children: [
+          Icon(Icons.assignment_turned_in_outlined, size: 36),
+          SizedBox(height: 8),
+          Text('Không có phiếu trong danh sách này.',
+              textAlign: TextAlign.center)
+        ])),
+      for (final incident in tickets)
+        AmiTicketCard(incident: incident, onTap: () => go(incident))
+    ];
+  }
 
   Future<void> createAmiTicket(AmiMeterPoint point) async {
     final request = await requestAmiTicket(context, point);
@@ -736,6 +778,25 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           : e.urgent
               ? Colors.redAccent
               : Colors.orange);
+  Widget amiAlertsPage() {
+    final categoryId = widget.user?.categoryId?.trim();
+    if (repo is StationsRepository &&
+        categoryId != null &&
+        categoryId.isNotEmpty) {
+      return AmiAlertsPage(
+          repository: repo as StationsRepository,
+          categoryId: categoryId,
+          refreshVersion: dataRevision);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      heading('Cảnh báo vận hành'),
+      if (site.events.isEmpty)
+        const Panel(Text('Chưa có dữ liệu cảnh báo trong chế độ mô phỏng.'))
+      else
+        for (final incident in site.events) event(incident)
+    ]);
+  }
+
   Widget device(Asset a) => Panel(
       Row(children: [
         Icon(isPinned(a) ? Icons.star : a.module.icon, color: a.module.accent),

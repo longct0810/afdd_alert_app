@@ -103,6 +103,42 @@ class AmiMissingMeter {
   }
 }
 
+class AmiOperationalAlert {
+  final String meterId;
+  final String customerName;
+  final String alertTime;
+  final String latestAlertTime;
+  final String alertType;
+  final String description;
+  final String sequence;
+
+  const AmiOperationalAlert({
+    required this.meterId,
+    required this.customerName,
+    required this.alertTime,
+    required this.latestAlertTime,
+    required this.alertType,
+    required this.description,
+    required this.sequence,
+  });
+
+  factory AmiOperationalAlert.fromJson(Map<String, dynamic> json) =>
+      AmiOperationalAlert(
+        meterId: _amiAlertText(json['madiemdo']),
+        customerName: _amiAlertText(json['ten_khachhang']),
+        alertTime: _amiAlertText(json['tgcanhbao']),
+        latestAlertTime: _amiAlertText(json['tgcanhbaogannhat']),
+        alertType: _amiAlertText(json['tencanhbao']),
+        description: _amiAlertText(json['noidungcanhbao']),
+        sequence: _amiAlertText(json['stt']),
+      );
+}
+
+String _amiAlertText(Object? value) =>
+    value == null || value.toString().trim().isEmpty
+        ? '—'
+        : value.toString().trim();
+
 class AmiQualityReport {
   final List<AmiQualityGroup> groups;
   final List<AmiQualityGroup> units;
@@ -219,6 +255,35 @@ class StationsRepository implements GridRepository {
       if (meter.dataCode == 0) meters.add(meter);
     }
     return meters;
+  }
+
+  Future<List<AmiOperationalAlert>> loadAmiOperationalAlerts(
+      {String? categoryId, String type = '-1', int meterId = -1}) async {
+    final category = (categoryId ?? user.categoryId)?.trim() ?? '';
+    if (category.isEmpty) {
+      throw const FormatException(
+          'Tài khoản chưa có mã danh mục AMI. Hãy đăng nhập lại.');
+    }
+    final response = await _request('/api/canhbao_ds_canhbaovanhanh', body: {
+      'v_danhmucid': category,
+      'v_type': type,
+      'v_meterid': meterId,
+    });
+    final rows = switch (response) {
+      List<dynamic> list => list,
+      Map<String, dynamic> map =>
+        map['cv_1'] ?? map['rows1'] ?? map['rows'] ?? const <dynamic>[],
+      _ => throw const FormatException('Danh sách cảnh báo AMI không hợp lệ.')
+    };
+    if (rows is! List) {
+      throw const FormatException('Danh sách cảnh báo AMI không hợp lệ.');
+    }
+    return rows.map((row) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Bản ghi cảnh báo AMI không hợp lệ.');
+      }
+      return AmiOperationalAlert.fromJson(row);
+    }).toList();
   }
 
   Map<String, dynamic> _amiPayload(String? categoryId, DateTime at) {

@@ -208,6 +208,45 @@ void main() {
             report.groups.single.categoryId, DateTime(2026, 12, 24)),
         isEmpty);
   });
+  test('AMI operational alerts send the category filter and parse alert rows',
+      () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001003',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(amiUser, client: MockClient((request) {
+      expect(request.url.path, '/api/canhbao_ds_canhbaovanhanh');
+      expect(jsonDecode(request.body), {
+        'v_danhmucid': '001001002001003',
+        'v_type': '-1',
+        'v_meterid': -1,
+      });
+      return Future.value(http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'rows1': [
+              {
+                'stt': 1,
+                'madiemdo': '123456782',
+                'ten_khachhang': 'C test',
+                'tgcanhbao': '24/12/2026 08:15',
+                'tgcanhbaogannhat': '24/12/2026 09:23',
+                'tencanhbao': 'Mất dữ liệu',
+                'noidungcanhbao': 'Chưa nhận dữ liệu trong ngày',
+              }
+            ]
+          })),
+          200));
+    }));
+
+    final alerts = await repo.loadAmiOperationalAlerts();
+    expect(alerts, hasLength(1));
+    expect(alerts.single.meterId, '123456782');
+    expect(alerts.single.customerName, 'C test');
+    expect(alerts.single.alertType, 'Mất dữ liệu');
+    expect(alerts.single.description, 'Chưa nhận dữ liệu trong ngày');
+  });
   test(
       'reuses login token for profile, directory and summary without inventing device readings',
       () async {

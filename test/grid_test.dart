@@ -1,6 +1,7 @@
 import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:afdd_alert_app/smartgrid/mock_repository.dart';
 import 'package:afdd_alert_app/smartgrid/grid_shell.dart';
+import 'package:afdd_alert_app/smartgrid/ami_tickets.dart';
 import 'package:afdd_alert_app/smartgrid/modules.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Phiếu yêu cầu xử lý'), findsOneWidget);
     expect(find.text('Thiếu 2 công tơ'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ami-ticket-SG-079')), findsOneWidget);
+    expect(find.text('Chờ xác minh'), findsOneWidget);
   });
   testWidgets('AMI request can be created, accepted, processed and closed',
       (t) async {
@@ -96,6 +99,14 @@ void main() {
 
     expect(find.text('Yêu cầu xử lý mất dữ liệu'), findsOneWidget);
     expect(find.text('Đã tạo phiếu • Đội hiện trường 1'), findsOneWidget);
+    await t.tap(find.byIcon(Icons.arrow_back));
+    await t.pumpAndSettle();
+    expect(find.text('Phiếu yêu cầu gần đây'), findsOneWidget);
+    expect(find.byType(AmiTicketCard), findsOneWidget);
+    await t.ensureVisible(find.byType(AmiTicketCard));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(AmiTicketCard));
+    await t.pumpAndSettle();
     for (final action in [
       'Tiếp nhận',
       'Giao việc',

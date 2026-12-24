@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'components.dart';
 import 'domain.dart';
+import 'ami_tickets.dart';
 import 'stations_repository.dart';
 
 class AmiMeterPoint {
@@ -61,12 +62,16 @@ class AmiOverview extends StatefulWidget {
   final ValueChanged<AmiMeterPoint> createTicket;
   final StationsRepository? repository;
   final int dataRevision;
+  final List<Incident> tickets;
+  final ValueChanged<Incident>? openTicket;
   const AmiOverview(
       {super.key,
       required this.site,
       required this.createTicket,
       this.repository,
-      this.dataRevision = 0});
+      this.dataRevision = 0,
+      this.tickets = const [],
+      this.openTicket});
 
   @override
   State<AmiOverview> createState() => _AmiOverviewState();
@@ -204,95 +209,101 @@ class _AmiOverviewState extends State<AmiOverview> {
     final hasNoData =
         points.where((point) => point.hasTodayData == false).toList();
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      heading('Tình trạng điểm đo hôm nay'),
-      if (knownCount == 0)
-        const Panel(Text(
-            'Chưa có trạng thái kết nối và dữ liệu theo từng điểm đo để tổng hợp.'))
-      else ...[
-        Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(widget.site.title,
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-          const SizedBox(height: 12),
-          Row(children: [
-            SizedBox(
-                width: 130,
-                height: 130,
-                child: CustomPaint(
-                    painter: _AmiPiePainter(
-                        withData: points
-                            .where((point) =>
-                                point.connected != null &&
-                                point.hasTodayData == true)
-                            .length,
-                        connectedWithoutData: knownPoints
-                            .where((point) =>
-                                point.connected == true &&
-                                point.hasTodayData == false)
-                            .length,
-                        disconnected: knownPoints
-                            .where((point) =>
-                                point.connected == false &&
-                                point.hasTodayData == false)
-                            .length),
-                    child: Center(
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('$knownCount',
-                          style: const TextStyle(
-                              fontSize: 24, fontWeight: FontWeight.w800)),
-                      const Text('điểm đo', style: TextStyle(fontSize: 11))
-                    ])))),
-            const SizedBox(width: 16),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  _LegendRow('Có dữ liệu', Colors.teal,
-                      points.where((p) => p.hasTodayData == true).length),
-                  _LegendRow(
-                      'Kết nối, chưa có dữ liệu',
-                      Colors.orange,
-                      points
-                          .where((p) =>
-                              p.connected == true && p.hasTodayData == false)
-                          .length),
-                  _LegendRow(
-                      'Mất kết nối, chưa có dữ liệu',
-                      Colors.redAccent,
-                      points
-                          .where((p) =>
-                              p.connected == false && p.hasTodayData == false)
-                          .length),
-                  const Divider(height: 20),
-                  Text('Kết nối: $connectedCount/${connectionKnown.length}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('Có dữ liệu: $dataCount/${dataKnown.length}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                ]))
-          ]),
-        ])),
-        heading('Điểm đo chưa có dữ liệu trong ngày'),
-        if (hasNoData.isEmpty)
-          const Panel(Text('Tất cả điểm đo đã có dữ liệu hôm nay.')),
-        for (final point in hasNoData)
-          _MissingMeterCard(
-              point: point, onCreate: () => widget.createTicket(point)),
-      ],
-      if (points.isEmpty && knownCount == 0)
-        const Panel(
-            Text('Chưa có danh sách điểm đo AMI trong phạm vi đơn vị.')),
-    ]);
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _withBlockSpacing([
+          heading('Tình trạng điểm đo hôm nay'),
+          if (knownCount == 0)
+            const Panel(Text(
+                'Chưa có trạng thái kết nối và dữ liệu theo từng điểm đo để tổng hợp.'))
+          else ...[
+            Panel(Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(widget.site.title,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 16)),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    SizedBox(
+                        width: 130,
+                        height: 130,
+                        child: CustomPaint(
+                            painter: _AmiPiePainter(
+                                withData: knownPoints
+                                    .where(
+                                        (point) => point.hasTodayData == true)
+                                    .length,
+                                noData: knownPoints
+                                    .where(
+                                        (point) => point.hasTodayData == false)
+                                    .length),
+                            child: Center(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                  Text('$knownCount',
+                                      style: const TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w800)),
+                                  const Text('điểm đo',
+                                      style: TextStyle(fontSize: 11))
+                                ])))),
+                    const SizedBox(width: 16),
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          _LegendRow(
+                              'Có dữ liệu',
+                              Colors.teal,
+                              knownPoints
+                                  .where((p) => p.hasTodayData == true)
+                                  .length),
+                          _LegendRow(
+                              'Chưa có dữ liệu',
+                              Colors.orange,
+                              knownPoints
+                                  .where((p) => p.hasTodayData == false)
+                                  .length),
+                          const Divider(height: 20),
+                          Text(
+                              'Kết nối: $connectedCount/${connectionKnown.length}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          Text('Có dữ liệu: $dataCount/${dataKnown.length}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                        ]))
+                  ]),
+                ])),
+            heading('Điểm đo chưa có dữ liệu trong ngày'),
+            if (hasNoData.isEmpty)
+              const Panel(Text('Tất cả điểm đo đã có dữ liệu hôm nay.')),
+            for (final point in hasNoData)
+              _MissingMeterCard(
+                  point: point, onCreate: () => widget.createTicket(point)),
+            if (widget.tickets.isNotEmpty) ...[
+              heading('Phiếu yêu cầu gần đây'),
+              for (final ticket in widget.tickets.take(3))
+                AmiTicketCard(
+                    incident: ticket,
+                    onTap: () => widget.openTicket?.call(ticket))
+            ],
+          ],
+          if (points.isEmpty && knownCount == 0)
+            const Panel(
+                Text('Chưa có danh sách điểm đo AMI trong phạm vi đơn vị.')),
+        ]));
   }
 
   Widget _buildLive() {
-    if (loading) {
+    if (loading && report == null) {
       return const Center(
           child: Padding(
               padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
     }
-    if (loadError != null) {
+    if (report == null && loadError != null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         heading('Tình trạng điểm đo hôm nay'),
         Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -312,55 +323,84 @@ class _AmiOverviewState extends State<AmiOverview> {
     }
     final unit =
         currentReport.units.firstOrNull ?? currentReport.groups.firstOrNull;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(child: heading('Tỉ lệ kết nối và có dữ liệu')),
-        IconButton(
-            tooltip: 'Làm mới thống kê',
-            onPressed: _loadReport,
-            icon: const Icon(Icons.refresh))
-      ]),
-      if (unit != null) _AmiQualityPanel(summary: unit),
-      if (currentReport.groups.isNotEmpty) ...[
-        heading('Đơn vị / danh mục'),
-        SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final group in currentReport.groups)
-                Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                        label: Text(group.name),
-                        selected: group.categoryId == selected?.categoryId,
-                        onSelected: (_) => _selectGroup(group)))
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _withBlockSpacing([
+          Row(children: [
+            Expanded(child: heading('Tỉ lệ kết nối và có dữ liệu')),
+            IconButton(
+                tooltip: 'Làm mới thống kê',
+                onPressed: _loadReport,
+                icon: const Icon(Icons.refresh))
+          ]),
+          if (loading)
+            const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: LinearProgressIndicator(minHeight: 2)),
+          if (loadError != null)
+            Panel(
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text(
+                  'Chưa cập nhật được dữ liệu mới. Đang hiển thị dữ liệu trước đó.'),
+              Text(loadError!, style: Theme.of(context).textTheme.bodySmall),
+              Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                      onPressed: _loadReport,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Thử lại')))
             ])),
-        if (selected != null && selected.categoryId != unit?.categoryId)
-          _AmiGroupSummary(group: selected),
-      ],
-      heading('Điểm đo chưa có dữ liệu trong ngày'),
-      if (selected == null)
-        const Panel(Text('Không có danh mục điểm đo trong phạm vi tài khoản.'))
-      else if (loadingMeters)
-        const Center(
-            child: Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator()))
-      else if (meterError != null)
-        Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Không tải được danh sách điểm đo: $meterError'),
-          TextButton(
-              onPressed: () => _selectGroup(selected),
-              child: const Text('Thử lại'))
-        ]))
-      else if (missingMeters.isEmpty)
-        const Panel(Text('Không có điểm đo thiếu dữ liệu trong ngày.'))
-      else
-        for (final meter in missingMeters)
-          _MissingMeterCard(
-              point: AmiMeterPoint.fromMissingMeter(meter),
-              onCreate: () =>
-                  widget.createTicket(AmiMeterPoint.fromMissingMeter(meter))),
-    ]);
+          if (unit != null) _AmiQualityPanel(summary: unit),
+          if (currentReport.groups.isNotEmpty) ...[
+            heading('Đơn vị / danh mục'),
+            SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final group in currentReport.groups)
+                    Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                            label: Text(group.name),
+                            selected: group.categoryId == selected?.categoryId,
+                            onSelected: (_) => _selectGroup(group)))
+                ])),
+            for (final group in currentReport.groups)
+              _AmiGroupSummary(group: group),
+          ],
+          heading('Điểm đo chưa có dữ liệu trong ngày'),
+          if (selected == null)
+            const Panel(
+                Text('Không có danh mục điểm đo trong phạm vi tài khoản.'))
+          else if (loadingMeters)
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator()))
+          else if (meterError != null)
+            Panel(Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Không tải được danh sách điểm đo: $meterError'),
+                  TextButton(
+                      onPressed: () => _selectGroup(selected),
+                      child: const Text('Thử lại'))
+                ]))
+          else if (missingMeters.isEmpty)
+            const Panel(Text('Không có điểm đo thiếu dữ liệu trong ngày.'))
+          else
+            for (final meter in missingMeters)
+              _MissingMeterCard(
+                  point: AmiMeterPoint.fromMissingMeter(meter),
+                  onCreate: () => widget
+                      .createTicket(AmiMeterPoint.fromMissingMeter(meter))),
+          if (widget.tickets.isNotEmpty) ...[
+            heading('Phiếu yêu cầu gần đây'),
+            for (final ticket in widget.tickets.take(3))
+              AmiTicketCard(
+                  incident: ticket,
+                  onTap: () => widget.openTicket?.call(ticket))
+          ],
+        ]));
   }
 }
 
@@ -390,9 +430,7 @@ class _AmiQualityPanel extends StatelessWidget {
     final totalPoints = summary.totalPoints < 0 ? 0 : summary.totalPoints;
     final successfulReads =
         summary.successfulReads.clamp(0, totalPoints).toInt();
-    final noData =
-        summary.noDataCount.clamp(0, totalPoints - successfulReads).toInt();
-    final unclassified = summary.totalPoints - successfulReads - noData;
+    final noData = totalPoints - successfulReads;
     return Panel(
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(summary.name,
@@ -403,11 +441,8 @@ class _AmiQualityPanel extends StatelessWidget {
             width: 130,
             height: 130,
             child: CustomPaint(
-                painter: _AmiPiePainter(
-                    withData: successfulReads,
-                    connectedWithoutData: noData,
-                    disconnected: unclassified,
-                    remainderColor: Colors.blueGrey),
+                painter:
+                    _AmiPiePainter(withData: successfulReads, noData: noData),
                 child: Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text('${summary.totalPoints}',
@@ -421,8 +456,6 @@ class _AmiQualityPanel extends StatelessWidget {
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _LegendRow('Có dữ liệu', Colors.teal, successfulReads),
           _LegendRow('Chưa có dữ liệu', Colors.orange, noData),
-          if (unclassified > 0)
-            _LegendRow('Chưa phân loại', Colors.blueGrey, unclassified),
           const Divider(height: 20),
           Text('Tỉ lệ có dữ liệu: ${_amiPercentText(summary.dataPercent)}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -443,13 +476,59 @@ class _AmiGroupSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(group.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('Có dữ liệu: ${group.successfulReads}/${group.totalPoints} '
-            '(${_amiPercentText(group.dataPercent)})'),
-        Text('Kết nối: ${group.onlineCount}/${group.totalPoints} '
-            '(${_amiPercentText(group.onlinePercent)})')
+        Text(group.name,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        const SizedBox(height: 10),
+        _AmiRatioBar(
+            key: ValueKey('ami-data-ratio-${group.categoryId}'),
+            label: 'Có dữ liệu (${group.successfulReads}/${group.totalPoints})',
+            percent: group.dataPercent,
+            color: Colors.teal),
+        const SizedBox(height: 10),
+        _AmiRatioBar(
+            key: ValueKey('ami-no-data-ratio-${group.categoryId}'),
+            label:
+                'Chưa có dữ liệu (${group.noDataCount}/${group.totalPoints})',
+            percent: group.dataPercent == null
+                ? null
+                : (100 - group.dataPercent!).clamp(0, 100).toDouble(),
+            color: Colors.orange)
       ]));
+}
+
+class _AmiRatioBar extends StatelessWidget {
+  final String label;
+  final double? percent;
+  final Color color;
+
+  const _AmiRatioBar(
+      {super.key,
+      required this.label,
+      required this.percent,
+      required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final normalizedPercent = percent?.clamp(0, 100).toDouble();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
+        Text(_amiPercentText(percent),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12))
+      ]),
+      const SizedBox(height: 5),
+      if (normalizedPercent == null)
+        Text('Chưa có tỷ lệ', style: Theme.of(context).textTheme.bodySmall)
+      else
+        ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+                value: normalizedPercent / 100,
+                minHeight: 8,
+                color: color,
+                backgroundColor: color.withValues(alpha: 0.16)))
+    ]);
+  }
 }
 
 String _amiPercentText(double? value) =>
@@ -463,42 +542,71 @@ class _MissingMeterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Icon(Icons.speed_outlined, color: Colors.orange),
-          const SizedBox(width: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.speed_outlined, color: Colors.orange)),
+          const SizedBox(width: 12),
           Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                 Text(point.asset.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(point.asset.id,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 3),
+                Text('Mã điểm đo: ${point.asset.id}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall)
               ])),
-          Text(point.connectionLabel,
-              style: Theme.of(context).textTheme.bodySmall)
+          const SizedBox(width: 8),
+          Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(20)),
+              child: const Text('Thiếu dữ liệu',
+                  style: TextStyle(
+                      color: Colors.deepOrange,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700)))
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        Row(children: [
+          Icon(Icons.wifi_tethering_outlined,
+              size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(width: 7),
+          Expanded(
+              child: Text(point.connectionLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall))
+        ]),
+        const SizedBox(height: 12),
         FilledButton.icon(
             onPressed: onCreate,
             icon: const Icon(Icons.assignment_add),
-            label: const Text('Tạo phiếu yêu cầu xử lý'))
+            label: const Text('Tạo phiếu yêu cầu xử lý'),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)))
       ]));
 }
 
 class _AmiPiePainter extends CustomPainter {
-  final int withData, connectedWithoutData, disconnected;
-  final Color remainderColor;
-  const _AmiPiePainter(
-      {required this.withData,
-      required this.connectedWithoutData,
-      required this.disconnected,
-      this.remainderColor = Colors.redAccent});
+  final int withData, noData;
+  const _AmiPiePainter({required this.withData, required this.noData});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final values = [withData, connectedWithoutData, disconnected];
-    final colors = [Colors.teal, Colors.orange, remainderColor];
+    final values = [withData, noData];
+    final colors = [Colors.teal, Colors.orange];
     final total = values.fold<int>(0, (sum, value) => sum + value);
     if (total == 0) return;
     final bounds = Offset.zero & size;
@@ -523,10 +631,15 @@ class _AmiPiePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_AmiPiePainter oldDelegate) =>
-      withData != oldDelegate.withData ||
-      connectedWithoutData != oldDelegate.connectedWithoutData ||
-      disconnected != oldDelegate.disconnected;
+      withData != oldDelegate.withData || noData != oldDelegate.noData;
 }
+
+List<Widget> _withBlockSpacing(List<Widget> children) => [
+      for (final (index, child) in children.indexed) ...[
+        child,
+        if (index < children.length - 1) const SizedBox(height: 12)
+      ]
+    ];
 
 class AmiTicketRequest {
   final String assignee;
