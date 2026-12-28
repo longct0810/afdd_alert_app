@@ -79,7 +79,7 @@ class SmartGridAuthRepository implements AuthRepository {
 
   final http.Client? client;
   static const baseUrl = String.fromEnvironment('SMARTGRID_BASE_URL',
-      defaultValue: 'http://dev1app.ifc.com.vn:6573');
+      defaultValue: 'https://dev1app.ifc.com.vn:6573');
   static const authBaseUrl =
       String.fromEnvironment('SMARTGRID_AUTH_BASE_URL', defaultValue: baseUrl);
 

@@ -17,7 +17,7 @@ void main() {
     final client = MockClient((request) async {
       expect(request.method, 'POST');
       expect(
-          request.url.toString(), 'http://dev1app.ifc.com.vn:6573/api/login');
+          request.url.toString(), 'https://dev1app.ifc.com.vn:6573/api/login');
       expect(request.headers['content-type'], 'application/json');
       expect(jsonDecode(utf8.decode(request.bodyBytes)), {
         'username': login.username,
