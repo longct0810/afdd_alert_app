@@ -8,14 +8,31 @@ import 'domain.dart';
 
 class StationApiException implements Exception {
   final int status;
-  const StationApiException(this.status);
+  final String? code, requestId;
+  const StationApiException(this.status, {this.code, this.requestId});
   @override
-  String toString() => switch (status) {
-        401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-        403 => 'Tài khoản không có quyền xem tổng quan trạm.',
-        409 => 'Phiếu vừa được cập nhật ở nơi khác. Hãy tải lại dữ liệu.',
-        _ => 'Không tải được dữ liệu SmartGrid ($status).',
-      };
+  String toString() {
+    final message = switch (code) {
+      'METER_NOT_IN_ALERT_SCOPE' =>
+        'Điểm đo chưa có trong cảnh báo vận hành hiện tại. Hãy tạo phiếu từ trung tâm cảnh báo.',
+      'SOURCE_ALERT_NOT_FOUND' =>
+        'Cảnh báo nguồn không còn trong phạm vi hiện tại. Vui lòng làm mới danh sách.',
+      'SESSION_ACCOUNT_MISMATCH' =>
+        'Thông tin phiên không khớp. Vui lòng đăng nhập lại.',
+      'MOBILE_STORAGE_NOT_READY' =>
+        'Dịch vụ phiếu xử lý chưa sẵn sàng. Vui lòng liên hệ quản trị viên.',
+      _ => switch (status) {
+          400 => 'Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại.',
+          401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+          403 => 'Tài khoản không có quyền thực hiện thao tác này.',
+          404 => 'Không tìm thấy dữ liệu trong phạm vi được cấp quyền.',
+          409 => 'Phiếu vừa được cập nhật ở nơi khác. Hãy tải lại dữ liệu.',
+          503 => 'Dịch vụ SmartGrid chưa sẵn sàng. Vui lòng thử lại sau.',
+          _ => 'Không tải được dữ liệu SmartGrid ($status).',
+        }
+    };
+    return requestId == null ? message : '$message Mã tra cứu: $requestId';
+  }
 }
 
 class AmiQualityGroup {
@@ -232,7 +249,22 @@ class StationsRepository implements GridRepository {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 20));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StationApiException(response.statusCode);
+        String? code, requestId;
+        try {
+          final error = jsonDecode(utf8.decode(response.bodyBytes));
+          if (error is Map<String, dynamic>) {
+            if (error['error'] is String) code = error['error'] as String;
+            final reference = error['requestId'];
+            if (reference is String &&
+                RegExp(r'^[a-zA-Z0-9-]{1,80}$').hasMatch(reference)) {
+              requestId = reference;
+            }
+          }
+        } on FormatException {
+          // Some gateways return HTML; retain the HTTP status in that case.
+        }
+        throw StationApiException(response.statusCode,
+            code: code, requestId: requestId);
       }
       if (response.bodyBytes.isEmpty) return null;
       return jsonDecode(utf8.decode(response.bodyBytes));
@@ -294,7 +326,7 @@ class StationsRepository implements GridRepository {
   }
 
   Future<List<AmiOperationalAlert>> loadAmiOperationalAlerts(
-      {String? categoryId, String type = '-1', int meterId = -1}) async {
+      {String? categoryId, String type = '-1', String? meterId}) async {
     final category = user.categoryId?.trim() ?? '';
     if (category.isEmpty ||
         (categoryId != null && categoryId.trim() != category)) {
@@ -302,7 +334,7 @@ class StationsRepository implements GridRepository {
           'Danh mục yêu cầu không khớp với tài khoản đang đăng nhập.');
     }
     final parameters = <String, String>{'type': type};
-    if (meterId != -1) parameters['meterId'] = '$meterId';
+    if (meterId != null) parameters['meterId'] = meterId;
     final path = Uri(path: '/api/mobile/v1/alerts', queryParameters: parameters)
         .toString();
     final response = await _request(path);
@@ -350,6 +382,21 @@ class StationsRepository implements GridRepository {
     }).toList();
     return MobileIncidentPage(
         incidents: incidents, page: responsePage, hasMore: hasMore);
+  }
+
+  Future<Incident> loadMobileIncident(String id) async {
+    final response =
+        await _request('/api/mobile/v1/incidents/${Uri.encodeComponent(id)}');
+    if (response is! Map<String, dynamic> ||
+        response['incident'] is! Map<String, dynamic>) {
+      throw const FormatException('Chi tiết phiếu xử lý không hợp lệ.');
+    }
+    final incident =
+        Incident.fromJson(response['incident'] as Map<String, dynamic>);
+    if (incident.id != id) {
+      throw const FormatException('Định danh phiếu trả về không khớp.');
+    }
+    return incident;
   }
 
   Future<Incident> createMobileIncident({

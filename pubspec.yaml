@@ -1,7 +1,7 @@
 name: afdd_alert_app
 description: Ứng dụng di động AMISS Mobile cho SmartGrid và Dreamhome AFDD
 publish_to: 'none'
-version: 5.2.0+50200
+version: 5.2.1+50201
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

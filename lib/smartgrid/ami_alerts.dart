@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'components.dart';
 import 'domain.dart';
 import 'stations_repository.dart';
+import 'incident_history.dart';
 
 class AmiAlertsPage extends StatefulWidget {
   final StationsRepository repository;
   final String categoryId;
   final int refreshVersion;
   final Future<void> Function(AmiOperationalAlert alert)? onCreateTicket;
+  final ValueChanged<Incident>? onOpenTicket;
 
   const AmiAlertsPage({
     super.key,
@@ -16,6 +18,7 @@ class AmiAlertsPage extends StatefulWidget {
     required this.categoryId,
     this.refreshVersion = 0,
     this.onCreateTicket,
+    this.onOpenTicket,
   });
 
   @override
@@ -287,11 +290,15 @@ class _AmiAlertsPageState extends State<AmiAlertsPage> {
                         Text('Phiếu xử lý: ${alert.incident!.stage.label}'),
                         if (alert.incident!.assignee != null)
                           Text('Đội phụ trách: ${alert.incident!.assignee}'),
-                        for (final item in alert.incident!.history)
-                          ListTile(
-                              dense: true,
-                              leading: const Icon(Icons.history, size: 18),
-                              title: Text(item))
+                        IncidentHistory(alert.incident!),
+                        if (widget.onOpenTicket != null)
+                          FilledButton.icon(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                widget.onOpenTicket!(alert.incident!);
+                              },
+                              icon: const Icon(Icons.assignment_outlined),
+                              label: const Text('Mở phiếu xử lý'))
                       ] else if (widget.onCreateTicket != null) ...[
                         const SizedBox(height: 16),
                         FilledButton.icon(

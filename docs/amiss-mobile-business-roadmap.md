@@ -6,9 +6,11 @@ Giúp người dùng nhận biết việc cần xử lý, hiểu trạng thái t
 dõi được kết quả xử lý. Lộ trình giữ hai nhóm nghiệp vụ SmartGrid và Dreamhome
 AFDD; không thay thế dữ liệu thật bằng dữ liệu mẫu trong luồng production.
 
-Các API nghiệp vụ cho bước 1 và 2 đã được thêm vào dự án `SMARTGRID_`; cần áp
-dụng migration và kiểm thử tích hợp trên môi trường SmartGrid trước khi phát
-hành. Không triển khai hoặc áp dụng migration trong phạm vi công việc này.
+Người dùng đã xác nhận deploy API đợt 1 từ `SMARTGRID_` lên server. App đã
+được cập nhật lên `5.2.1+50201` để tích hợp API chi tiết phiếu, lịch sử và xử
+lý xung đột. Cần nghiệm thu bằng tài khoản thật trên server trước phát hành;
+chưa tự xác minh migration hoặc dữ liệu server trong lần cập nhật app này.
+Chi tiết: [Bàn giao app 5.2.1](amiss-mobile-phase1-release.md).
 
 ## Hiện trạng đã có
 
@@ -22,9 +24,9 @@ hành. Không triển khai hoặc áp dụng migration trong phạm vi công vi�
 - Danh sách thiết bị Dreamhome hiện lưu trên thiết bị; trạng thái cảnh báo lấy
   từ phiên MQTT đang chạy. Đây chưa phải lịch sử dùng chung giữa các tài khoản
   hoặc thiết bị.
-- Migration `migrations/20261229_mobile_incidents.sql` chưa được áp dụng lên
-  cơ sở dữ liệu. Trước khi migration chạy thành công, các API incident chưa
-  thể hoạt động đầy đủ.
+- Người dùng đã xác nhận cập nhật API lên server; cần xác nhận migration
+  `migrations/20261229_mobile_incidents.sql` và quyền database bằng phép thử
+  tạo/đọc/cập nhật phiếu trên môi trường thật.
 
 ## Các bước triển khai
 
@@ -37,7 +39,7 @@ hành. Không triển khai hoặc áp dụng migration trong phạm vi công vi�
 
 ### Bước 1 — Trung tâm cảnh báo có thể hành động
 
-**Trạng thái: Đã triển khai app/API; chờ migration và kiểm thử môi trường**
+**Trạng thái: Đã tích hợp app/API; người dùng đã deploy API; chờ nghiệm thu môi trường thật**
 
 Mục tiêu là giúp nhân viên nhận biết cảnh báo vận hành và theo dõi phiếu xử lý
 liên quan.
@@ -56,7 +58,7 @@ nguồn là đã khôi phục. Lịch sử lưu trữ hiện là lịch sử phi
 
 ### Bước 2 — Quy trình xử lý sự cố SmartGrid
 
-**Trạng thái: Đã triển khai app/API; chờ migration và kiểm thử môi trường**
+**Trạng thái: Đã tích hợp app/API; người dùng đã deploy API; chờ nghiệm thu môi trường thật**
 
 - Phiếu lưu PostgreSQL, liên kết cảnh báo nguồn (nếu được tạo từ cảnh báo) và
   chống tạo trùng theo khóa cảnh báo.
@@ -80,13 +82,24 @@ phân trang, xung đột đồng thời và tải lại lịch sử từ databas
   tại trong danh mục tài khoản, kèm khóa nguồn và phiếu liên kết (nếu có).
 - `GET /api/mobile/v1/incidents?status=...&meterId=...&page=1&limit=50`:
   `{ incidents, page, hasMore }`; `limit` tối đa 200.
+- `GET /api/mobile/v1/incidents/:incidentId`: chi tiết phiếu và lịch sử.
 - `POST /api/mobile/v1/incidents`: tạo phiếu; trả `201` khi tạo mới, `200` khi
   khóa cảnh báo đã có phiếu tương ứng.
 - `PATCH /api/mobile/v1/incidents/:incidentId`: cập nhật bước tiếp theo với
   `expectedStage`, `expectedVersion`, `note` và `assignee` khi cần; xung đột
   trả `409`.
-- Bốn route yêu cầu đăng nhập. API đặt `Cache-Control: no-store`; migration
+- Năm route yêu cầu đăng nhập. API đặt `Cache-Control: no-store`; migration
   tạo bảng `mobile_incidents` và `mobile_incident_history`.
+
+### Tích hợp app sau deploy API đợt 1
+
+- Thêm GET chi tiết phiếu theo ID, hiển thị historyEvents và updatedAt.
+- Mở phiếu liên kết từ cảnh báo; xử lý được phiếu không có thiết bị trên trang
+  đang tải hoặc chưa nằm trong trang danh sách phiếu hiện tại.
+- 409 tải lại trạng thái và giữ ghi chú; không tự gửi lại thao tác. Lỗi ghi
+  chưa xác định buộc đọc lại thành công trước khi xử lý tiếp.
+- Chưa nghiệm thu bằng tài khoản thật; kết quả kiểm thử và checklist nằm
+  trong tài liệu bàn giao app 5.2.1.
 
 ### Bước 3 — Quản lý thiết bị Dreamhome và hỗ trợ hộ gia đình
 

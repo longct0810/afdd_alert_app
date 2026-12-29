@@ -17,7 +17,7 @@ class AlertTestRepository extends StationsRepository {
 
   @override
   Future<List<AmiOperationalAlert>> loadAmiOperationalAlerts(
-          {String? categoryId, String type = '-1', int meterId = -1}) async =>
+          {String? categoryId, String type = '-1', String? meterId}) async =>
       alerts;
 }
 
@@ -93,6 +93,29 @@ void main() {
     expect(find.text('Phiếu xử lý: Đang xử lý'), findsOneWidget);
     expect(find.text('Đội phụ trách: Đội hiện trường 1'), findsOneWidget);
     expect(find.text('Đã giao Đội hiện trường 1'), findsOneWidget);
+    expect(find.text('Tạo phiếu xử lý'), findsNothing);
+  });
+
+  testWidgets(
+      'tracked alert opens its linked incident without creating another ticket',
+      (tester) async {
+    Incident? selected;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: AmiAlertsPage(
+      repository: AlertTestRepository([activeAlert]),
+      categoryId: '001001',
+      onOpenTicket: (incident) => selected = incident,
+      onCreateTicket: (_) async => fail('Existing ticket must be opened'),
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chi tiết'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mở phiếu xử lý'));
+    await tester.tap(find.text('Mở phiếu xử lý'));
+    await tester.pumpAndSettle();
+    expect(selected?.id, activeAlert.incident!.id);
     expect(find.text('Tạo phiếu xử lý'), findsNothing);
   });
 

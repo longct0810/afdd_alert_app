@@ -79,7 +79,9 @@ class AmiTicketCard extends StatelessWidget {
           Row(children: [
             Icon(Icons.schedule, size: 16, color: color),
             const SizedBox(width: 6),
-            Text(incident.time, style: Theme.of(context).textTheme.bodySmall),
+            Flexible(
+                child: Text(incidentTime(incident.time),
+                    style: Theme.of(context).textTheme.bodySmall)),
             const Spacer(),
             Text('Xem phiếu',
                 style: TextStyle(

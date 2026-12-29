@@ -248,24 +248,24 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       : widget.profile == Profile.home;
   bool get demo => repo is MockGridRepository;
   Future<List<Site>> loadSites() async {
-    if (ami && repo is StationsRepository) {
-      final page = await (repo as StationsRepository).loadMobileIncidents();
-      incidentPage = page.page;
-      hasMoreIncidents = page.hasMore;
-      return [
-        Site(
-            widget.user?.categoryId ?? 'ami',
-            widget.user?.displayName ?? 'AMI',
-            '',
-            {
-              Module.meter: {Grant.acknowledge, Grant.assign, Grant.resolve}
-            },
-            [],
-            page.incidents,
-            {})
-      ];
-    }
     try {
+      if (ami && repo is StationsRepository) {
+        final page = await (repo as StationsRepository).loadMobileIncidents();
+        incidentPage = page.page;
+        hasMoreIncidents = page.hasMore;
+        return [
+          Site(
+              widget.user?.categoryId ?? 'ami',
+              widget.user?.displayName ?? 'AMI',
+              '',
+              {
+                Module.meter: {Grant.acknowledge, Grant.assign, Grant.resolve}
+              },
+              [],
+              page.incidents,
+              {})
+        ];
+      }
       return await repo.load();
     } on StationApiException catch (error) {
       if (error.status == 401 && widget.user != null) {
@@ -569,7 +569,11 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
             go,
             (next) => setState(() {
                   final i = site.events.indexWhere((e) => e.id == item.id);
-                  site.events[i] = next;
+                  if (i < 0) {
+                    site.events.insert(0, next);
+                  } else {
+                    site.events[i] = next;
+                  }
                   for (int j = 0; j < path.length; j++) {
                     if (path[j] is Incident &&
                         (path[j] as Incident).id == item.id) {
@@ -577,6 +581,8 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                     }
                   }
                 }),
+            key: ValueKey('incident-${item.id}'),
+            refreshVersion: dataRevision,
             localOnly: demo)
       ];
     }
@@ -795,6 +801,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       if (site.assets.every((asset) => asset.id != point.asset.id)) {
         site.assets.add(point.asset);
       }
+      site.events.removeWhere((existing) => existing.id == ticket.id);
       site.events.insert(0, ticket);
       onlyOpen = true;
       path.add(ticket);
@@ -868,6 +875,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           repository: repo as StationsRepository,
           categoryId: categoryId,
           refreshVersion: dataRevision,
+          onOpenTicket: go,
           onCreateTicket: (alert) => createAmiTicket(
               AmiMeterPoint(
                   asset: Asset(

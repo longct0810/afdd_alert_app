@@ -63,17 +63,56 @@ class Site {
   bool allows(Asset a, Grant g) => access[a.module]?.contains(g) ?? false;
 }
 
+class IncidentHistoryEvent {
+  final String actorId, action, note;
+  final DateTime createdAt;
+  const IncidentHistoryEvent({
+    required this.actorId,
+    required this.action,
+    required this.note,
+    required this.createdAt,
+  });
+
+  factory IncidentHistoryEvent.fromJson(Map<String, dynamic> json) {
+    final actorId = json['actorId'];
+    final action = json['action'];
+    final note = json['note'];
+    final time = json['createdAt'];
+    final createdAt = time is String ? DateTime.tryParse(time) : null;
+    if (actorId is! String ||
+        action is! String ||
+        note is! String ||
+        createdAt == null) {
+      throw const FormatException('Nhật ký phiếu xử lý không hợp lệ.');
+    }
+    return IncidentHistoryEvent(
+        actorId: actorId, action: action, note: note, createdAt: createdAt);
+  }
+}
+
+String incidentTime(String value) {
+  final date = value.contains('T') ? DateTime.tryParse(value)?.toLocal() : null;
+  if (date == null) return value;
+  String pad(int n) => n.toString().padLeft(2, '0');
+  return '${pad(date.day)}/${pad(date.month)}/${date.year} '
+      '${pad(date.hour)}:${pad(date.minute)}';
+}
+
 class Incident {
   final String id, device, title, time, detail;
   final bool urgent;
   final Stage stage;
   final List<String> history;
+  final List<IncidentHistoryEvent> historyEvents;
+  final DateTime? updatedAt;
   final String? assignee, sourceAlertKey;
   final int version;
   const Incident(this.id, this.device, this.title, this.time, this.detail,
       {this.urgent = false,
       this.stage = Stage.open,
       this.history = const [],
+      this.historyEvents = const [],
+      this.updatedAt,
       this.assignee,
       this.sourceAlertKey,
       this.version = 1});
@@ -94,6 +133,10 @@ class Incident {
     final stage = json['stage'];
     final version = json['version'];
     final history = json['history'];
+    final rawEvents = json['historyEvents'];
+    final rawUpdated = json['updatedAt'];
+    final updatedAt =
+        rawUpdated is String ? DateTime.tryParse(rawUpdated) : null;
     if (id is! String ||
         device is! String ||
         title is! String ||
@@ -101,7 +144,14 @@ class Incident {
         detail is! String ||
         stage is! String ||
         version is! int ||
-        history is! List) {
+        history is! List ||
+        history.any((entry) => entry is! String) ||
+        version < 1 ||
+        id.isEmpty ||
+        device.isEmpty ||
+        !Stage.values.any((value) => value.name == stage) ||
+        (rawEvents != null && rawEvents is! List) ||
+        (rawUpdated != null && updatedAt == null)) {
       throw const FormatException('Dữ liệu phiếu xử lý không hợp lệ.');
     }
     return Incident(
@@ -112,7 +162,17 @@ class Incident {
       detail,
       urgent: json['urgent'] == true,
       stage: Stage.values.byName(stage),
-      history: history.cast<String>(),
+      history: List<String>.from(history),
+      updatedAt: updatedAt,
+      historyEvents: rawEvents == null
+          ? const []
+          : (rawEvents as List).map((entry) {
+              if (entry is! Map<String, dynamic>) {
+                throw const FormatException(
+                    'Nhật ký phiếu xử lý không hợp lệ.');
+              }
+              return IncidentHistoryEvent.fromJson(entry);
+            }).toList(),
       assignee: json['assignee'] as String?,
       sourceAlertKey: json['sourceAlertKey'] as String?,
       version: version,

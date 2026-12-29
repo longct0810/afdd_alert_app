@@ -319,6 +319,84 @@ void main() {
     expect(requests.first.headers['authorization'], 'Bearer jwt');
   });
 
+  test('detail uses exact ID and parses structured history and updated time',
+      () async {
+    const id = 'e4e79751-6701-4f61-94d9-bda08a8a2658';
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, startsWith('/api/mobile/v1/incidents/'));
+      expect(request.headers['authorization'], 'Bearer jwt');
+      return http.Response(
+          jsonEncode({
+            'incident': {
+              'id': id,
+              'device': '99999999999999999999',
+              'title': 'Test',
+              'time': '2026-12-29T01:00:00Z',
+              'detail': 'Test',
+              'stage': 'assigned',
+              'version': 3,
+              'history': ['Legacy'],
+              'updatedAt': '2026-12-29T02:00:00Z',
+              'historyEvents': [
+                {
+                  'actorId': '18',
+                  'action': 'Assigned',
+                  'note': 'Team 1',
+                  'createdAt': '2026-12-29T02:00:00Z'
+                }
+              ]
+            }
+          }),
+          200);
+    }));
+    final result = await repo.loadMobileIncident(id);
+    expect(result.historyEvents.single.actorId, '18');
+    expect(result.historyEvents.single.note, 'Team 1');
+    expect(result.updatedAt, DateTime.utc(2026, 12, 29, 2));
+    expect(result.device, '99999999999999999999');
+    await expectLater(
+        repo.loadMobileIncident('another-id'), throwsA(isA<FormatException>()));
+  });
+
+  test('alert filter preserves meter IDs larger than a JavaScript integer',
+      () async {
+    const ami = AuthUser(
+        id: '1',
+        categoryId: '001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(ami, client: MockClient((request) async {
+      expect(request.url.queryParameters['meterId'], '99999999999999999999');
+      return http.Response('{"alerts":[]}', 200);
+    }));
+    expect(await repo.loadAmiOperationalAlerts(meterId: '99999999999999999999'),
+        isEmpty);
+  });
+
+  test('API errors expose safe codes and request IDs, never raw server text',
+      () async {
+    final repo = StationsRepository(user,
+        client: MockClient((request) async => http.Response(
+            jsonEncode({
+              'error': 'METER_NOT_IN_ALERT_SCOPE',
+              'requestId': 'ref-123',
+              'message': 'internal SQL secret'
+            }),
+            404)));
+    try {
+      await repo.loadMobileIncident('some-id');
+      fail('Expected a typed API error');
+    } on StationApiException catch (error) {
+      expect(error.status, 404);
+      expect(error.code, 'METER_NOT_IN_ALERT_SCOPE');
+      expect(error.toString(), contains('trung tâm cảnh báo'));
+      expect(error.toString(), contains('ref-123'));
+      expect(error.toString(), isNot(contains('internal SQL secret')));
+    }
+  });
+
   test('mobile incident listing rejects missing pagination metadata', () async {
     final repository = StationsRepository(user,
         client: MockClient((_) async => http.Response.bytes(
