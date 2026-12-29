@@ -208,7 +208,7 @@ void main() {
             report.groups.single.categoryId, DateTime(2026, 12, 24)),
         isEmpty);
   });
-  test('AMI operational alerts send the category filter and parse alert rows',
+  test('AMI operational alerts use the mobile API and parse tracked alert rows',
       () async {
     const amiUser = AuthUser(
         id: '1',
@@ -217,23 +217,23 @@ void main() {
         accountType: MobileAccountType.ami,
         accessToken: 'jwt');
     final repo = StationsRepository(amiUser, client: MockClient((request) {
-      expect(request.url.path, '/api/canhbao_ds_canhbaovanhanh');
-      expect(jsonDecode(request.body), {
-        'v_danhmucid': '001001002001003',
-        'v_type': '-1',
-        'v_meterid': -1,
-      });
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/mobile/v1/alerts');
+      expect(request.url.queryParameters, {'type': '-1'});
+      expect(request.headers['authorization'], 'Bearer jwt');
       return Future.value(http.Response.bytes(
           utf8.encode(jsonEncode({
-            'rows1': [
+            'alerts': [
               {
-                'stt': 1,
-                'madiemdo': '123456782',
-                'ten_khachhang': 'C test',
-                'tgcanhbao': '24/12/2026 08:15',
-                'tgcanhbaogannhat': '24/12/2026 09:23',
-                'tencanhbao': 'Mất dữ liệu',
-                'noidungcanhbao': 'Chưa nhận dữ liệu trong ngày',
+                'sourceAlertKey': List.filled(64, 'a').join(),
+                'meterId': '123456782',
+                'customerName': 'C test',
+                'alertTime': '24/12/2026 08:15',
+                'latestAlertTime': '24/12/2026 09:23',
+                'alertType': 'Mất dữ liệu',
+                'description': 'Chưa nhận dữ liệu trong ngày',
+                'sequence': '1',
+                'incident': null,
               }
             ]
           })),
@@ -246,6 +246,137 @@ void main() {
     expect(alerts.single.customerName, 'C test');
     expect(alerts.single.alertType, 'Mất dữ liệu');
     expect(alerts.single.description, 'Chưa nhận dữ liệu trong ngày');
+    expect(alerts.single.sourceAlertKey, List.filled(64, 'a').join());
+  });
+  test(
+      'mobile incident creation accepts 201 and incident listing parses history',
+      () async {
+    final requests = <http.Request>[];
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            categoryId: '001001002001003',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'), client: MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'POST') {
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'created': true,
+              'incident': {
+                'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+                'device': '123456782',
+                'title': 'Mất dữ liệu',
+                'time': '2026-12-29T02:23:00.000Z',
+                'detail': 'Kiểm tra modem',
+                'stage': 'open',
+                'assignee': null,
+                'version': 1,
+                'sourceAlertKey': null,
+                'history': ['Đã tạo phiếu']
+              }
+            })),
+            201);
+      }
+      expect(request.url.path, '/api/mobile/v1/incidents');
+      expect(request.url.queryParameters,
+          {'page': '2', 'limit': '10', 'status': 'open'});
+      return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'incidents': [
+              {
+                'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+                'device': '123456782',
+                'title': 'Mất dữ liệu',
+                'time': '2026-12-29T02:23:00.000Z',
+                'detail': 'Kiểm tra modem',
+                'stage': 'open',
+                'assignee': null,
+                'version': 1,
+                'sourceAlertKey': null,
+                'history': ['Đã tạo phiếu']
+              }
+            ],
+            'page': 2,
+            'hasMore': true
+          })),
+          200);
+    }));
+
+    final created = await repo.createMobileIncident(
+        meterId: '123456782',
+        title: 'Mất dữ liệu',
+        description: 'Kiểm tra modem');
+    final listed =
+        await repo.loadMobileIncidents(status: 'open', page: 2, limit: 10);
+    expect(created.id, 'e4e79751-6701-4f61-94d9-bda08a8a2658');
+    expect(listed.incidents.single.stage, Stage.open);
+    expect(listed.incidents.single.history, ['Đã tạo phiếu']);
+    expect(listed.page, 2);
+    expect(listed.hasMore, isTrue);
+    expect(requests.map((request) => request.method), ['POST', 'GET']);
+    expect(requests.first.headers['authorization'], 'Bearer jwt');
+  });
+
+  test('mobile incident listing rejects missing pagination metadata', () async {
+    final repository = StationsRepository(user,
+        client: MockClient((_) async => http.Response.bytes(
+            utf8.encode(jsonEncode({'incidents': []})), 200)));
+
+    await expectLater(
+        repository.loadMobileIncidents(), throwsA(isA<FormatException>()));
+  });
+
+  test('mobile incident transitions send expected version and assignee',
+      () async {
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            categoryId: '001001002001003',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'), client: MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path,
+          '/api/mobile/v1/incidents/e4e79751-6701-4f61-94d9-bda08a8a2658');
+      expect(jsonDecode(request.body), {
+        'expectedStage': 'accepted',
+        'expectedVersion': 2,
+        'note': 'Giao việc Đội hiện trường 1',
+        'assignee': 'Đội hiện trường 1'
+      });
+      return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'incident': {
+              'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+              'device': '123456782',
+              'title': 'Mất dữ liệu',
+              'time': '2026-12-29T02:23:00.000Z',
+              'detail': 'Kiểm tra modem',
+              'stage': 'assigned',
+              'assignee': 'Đội hiện trường 1',
+              'version': 3,
+              'sourceAlertKey': null,
+              'history': ['Đã tạo phiếu', 'Giao việc']
+            }
+          })),
+          200);
+    }));
+    const current = Incident(
+        'e4e79751-6701-4f61-94d9-bda08a8a2658',
+        '123456782',
+        'Mất dữ liệu',
+        '2026-12-29T02:23:00.000Z',
+        'Kiểm tra modem',
+        stage: Stage.accepted,
+        version: 2);
+    final updated = await repo.advance(
+        '001001002001003', current, 'Giao việc Đội hiện trường 1',
+        assignee: 'Đội hiện trường 1');
+    expect(updated.stage, Stage.assigned);
+    expect(updated.version, 3);
+    expect(updated.assignee, 'Đội hiện trường 1');
   });
   test(
       'reuses login token for profile, directory and summary without inventing device readings',

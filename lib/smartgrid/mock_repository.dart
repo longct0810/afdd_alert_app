@@ -17,7 +17,8 @@ class MockGridRepository implements GridRepository {
   @override
   Future<List<Site>> load() async => _sites;
   @override
-  Future<Incident> advance(String site, Incident current, String note) async {
+  Future<Incident> advance(String site, Incident current, String note,
+      {String? assignee}) async {
     final s = _sites.firstWhere((e) => e.id == site);
     final i = s.events.indexOf(current);
     if (i < 0 ||
@@ -25,7 +26,7 @@ class MockGridRepository implements GridRepository {
         !s.allows(s.asset(current.device), current.needed)) {
       throw StateError('Invalid transition');
     }
-    return s.events[i] = current.advance(note);
+    return s.events[i] = current.advance(note, assignee: assignee);
   }
 
   @override

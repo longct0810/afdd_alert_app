@@ -87,25 +87,23 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(createButton);
     await t.pumpAndSettle();
-    expect(find.text('Nhân viên hiện trường'), findsOneWidget);
-
-    await t.tap(find.byType(DropdownButtonFormField<String>));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Đội hiện trường 1').last);
-    await t.pumpAndSettle();
+    expect(find.textContaining('Đang ở chế độ dữ liệu mẫu'), findsOneWidget);
     await t.enterText(find.byType(TextFormField).last, 'Kiểm tra modem AMI');
     await t.tap(find.widgetWithText(FilledButton, 'Tạo phiếu'));
     await t.pumpAndSettle();
 
     expect(find.text('Yêu cầu xử lý mất dữ liệu'), findsOneWidget);
-    expect(find.text('Đã tạo phiếu • Đội hiện trường 1'), findsOneWidget);
+    expect(find.text('Đã tạo phiếu'), findsOneWidget);
     await t.tap(find.byIcon(Icons.arrow_back));
     await t.pumpAndSettle();
     expect(find.text('Phiếu yêu cầu gần đây'), findsOneWidget);
-    expect(find.byType(AmiTicketCard), findsOneWidget);
-    await t.ensureVisible(find.byType(AmiTicketCard));
+    expect(find.byType(AmiTicketCard), findsNWidgets(2));
+    final createdCard = find.ancestor(
+        of: find.text('Yêu cầu xử lý mất dữ liệu'),
+        matching: find.byType(AmiTicketCard));
+    await t.ensureVisible(createdCard);
     await t.pumpAndSettle();
-    await t.tap(find.byType(AmiTicketCard));
+    await t.tap(createdCard);
     await t.pumpAndSettle();
     for (final action in [
       'Tiếp nhận',

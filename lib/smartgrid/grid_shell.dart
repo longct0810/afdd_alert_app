@@ -223,8 +223,10 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
               ? (repo as StationsRepository).client
               : null);
   late Future<List<Site>> pending = loadSites();
-  int tab = 0, index = 0;
+  int tab = 0, index = 0, incidentPage = 1;
   bool dark = false, onlyOpen = true, pinnedOnly = false;
+  bool hasMoreIncidents = false, loadingMoreIncidents = false;
+  String? incidentPageError;
   String query = '';
   final search = TextEditingController();
   @override
@@ -247,11 +249,20 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   bool get demo => repo is MockGridRepository;
   Future<List<Site>> loadSites() async {
     if (ami && repo is StationsRepository) {
+      final page = await (repo as StationsRepository).loadMobileIncidents();
+      incidentPage = page.page;
+      hasMoreIncidents = page.hasMore;
       return [
-        Site(widget.user?.categoryId ?? 'ami',
-            widget.user?.displayName ?? 'AMI', '', {
-          Module.meter: {Grant.acknowledge, Grant.assign, Grant.resolve}
-        }, [], [], {})
+        Site(
+            widget.user?.categoryId ?? 'ami',
+            widget.user?.displayName ?? 'AMI',
+            '',
+            {
+              Module.meter: {Grant.acknowledge, Grant.assign, Grant.resolve}
+            },
+            [],
+            page.incidents,
+            {})
       ];
     }
     try {
@@ -566,7 +577,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                     }
                   }
                 }),
-            localOnly: ami)
+            localOnly: demo)
       ];
     }
     if (item is Asset) return detail(item);
@@ -600,9 +611,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                     ? repo as StationsRepository
                     : null,
                 dataRevision: dataRevision,
-                tickets: site.events
-                    .where((incident) => incident.id.startsWith('AMI-'))
-                    .toList(),
+                tickets: site.events,
                 openTicket: go,
                 createTicket: (point) => createAmiTicket(point))
           ],
@@ -695,22 +704,93 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
               textAlign: TextAlign.center)
         ])),
       for (final incident in tickets)
-        AmiTicketCard(incident: incident, onTap: () => go(incident))
+        AmiTicketCard(incident: incident, onTap: () => go(incident)),
+      if (incidentPageError != null)
+        Panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Không tải thêm được phiếu: $incidentPageError'),
+          TextButton.icon(
+              onPressed: loadMoreIncidents,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Thử lại'))
+        ])),
+      if (hasMoreIncidents)
+        Center(
+            child: TextButton.icon(
+                onPressed: loadingMoreIncidents ? null : loadMoreIncidents,
+                icon: loadingMoreIncidents
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.expand_more),
+                label: const Text('Tải thêm phiếu')))
     ];
   }
 
-  Future<void> createAmiTicket(AmiMeterPoint point) async {
-    final request = await requestAmiTicket(context, point);
+  Future<void> loadMoreIncidents() async {
+    if (loadingMoreIncidents ||
+        !hasMoreIncidents ||
+        repo is! StationsRepository) {
+      return;
+    }
+    setState(() {
+      loadingMoreIncidents = true;
+      incidentPageError = null;
+    });
+    try {
+      final page = await (repo as StationsRepository)
+          .loadMobileIncidents(page: incidentPage + 1);
+      if (!mounted) return;
+      setState(() {
+        final existingIds = site.events.map((incident) => incident.id).toSet();
+        site.events.addAll(page.incidents
+            .where((incident) => !existingIds.contains(incident.id)));
+        incidentPage = page.page;
+        hasMoreIncidents = page.hasMore;
+        loadingMoreIncidents = false;
+      });
+    } on Exception catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        incidentPageError = exception.toString();
+        loadingMoreIncidents = false;
+      });
+    }
+  }
+
+  Future<void> createAmiTicket(AmiMeterPoint point,
+      {AmiOperationalAlert? alert}) async {
+    final request = await requestAmiTicket(context, point,
+        localOnly: demo, initialDescription: alert?.description);
     if (request == null || !mounted) return;
-    final now = DateTime.now();
-    final ticket = Incident(
-        'AMI-${now.millisecondsSinceEpoch}',
-        point.asset.id,
-        'Yêu cầu xử lý mất dữ liệu',
-        '${now.hour.toString().padLeft(2, '0')}:'
-            '${now.minute.toString().padLeft(2, '0')}',
-        '${request.description}\nNhân viên hiện trường: ${request.assignee}',
-        history: ['Đã tạo phiếu • ${request.assignee}']);
+    Incident ticket;
+    if (repo is StationsRepository) {
+      try {
+        ticket = await (repo as StationsRepository).createMobileIncident(
+          meterId: point.asset.id,
+          title: alert?.alertType ?? 'Yêu cầu xử lý mất dữ liệu',
+          description: request.description,
+          sourceAlertKey: alert?.sourceAlertKey,
+        );
+      } on Exception catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Không tạo được phiếu: $error')));
+        }
+        return;
+      }
+    } else {
+      final now = DateTime.now();
+      ticket = Incident(
+          'AMI-${now.millisecondsSinceEpoch}',
+          point.asset.id,
+          alert?.alertType ?? 'Yêu cầu xử lý mất dữ liệu',
+          '${now.hour.toString().padLeft(2, '0')}:'
+              '${now.minute.toString().padLeft(2, '0')}',
+          request.description,
+          history: ['Đã tạo phiếu']);
+    }
+    if (!mounted) return;
     setState(() {
       if (site.assets.every((asset) => asset.id != point.asset.id)) {
         site.assets.add(point.asset);
@@ -718,6 +798,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       site.events.insert(0, ticket);
       onlyOpen = true;
       path.add(ticket);
+      dataRevision++;
     });
   }
 
@@ -786,7 +867,22 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       return AmiAlertsPage(
           repository: repo as StationsRepository,
           categoryId: categoryId,
-          refreshVersion: dataRevision);
+          refreshVersion: dataRevision,
+          onCreateTicket: (alert) => createAmiTicket(
+              AmiMeterPoint(
+                  asset: Asset(
+                      alert.meterId,
+                      alert.customerName.isEmpty
+                          ? 'Điểm đo ${alert.meterId}'
+                          : alert.customerName,
+                      Module.meter,
+                      'AMI',
+                      'Có cảnh báo',
+                      const {},
+                      const []),
+                  connected: null,
+                  hasTodayData: null),
+              alert: alert));
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       heading('Cảnh báo vận hành'),

@@ -68,12 +68,56 @@ class Incident {
   final bool urgent;
   final Stage stage;
   final List<String> history;
+  final String? assignee, sourceAlertKey;
+  final int version;
   const Incident(this.id, this.device, this.title, this.time, this.detail,
-      {this.urgent = false, this.stage = Stage.open, this.history = const []});
-  Incident advance(String note) => Incident(id, device, title, time, detail,
-      urgent: urgent,
-      stage: Stage.values[stage.index + 1],
-      history: [...history, note]);
+      {this.urgent = false,
+      this.stage = Stage.open,
+      this.history = const [],
+      this.assignee,
+      this.sourceAlertKey,
+      this.version = 1});
+  Incident advance(String note, {String? assignee}) =>
+      Incident(id, device, title, time, detail,
+          urgent: urgent,
+          stage: Stage.values[stage.index + 1],
+          history: [...history, note],
+          assignee: assignee ?? this.assignee,
+          sourceAlertKey: sourceAlertKey,
+          version: version + 1);
+  factory Incident.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final device = json['device'];
+    final title = json['title'];
+    final time = json['time'];
+    final detail = json['detail'];
+    final stage = json['stage'];
+    final version = json['version'];
+    final history = json['history'];
+    if (id is! String ||
+        device is! String ||
+        title is! String ||
+        time is! String ||
+        detail is! String ||
+        stage is! String ||
+        version is! int ||
+        history is! List) {
+      throw const FormatException('Dữ liệu phiếu xử lý không hợp lệ.');
+    }
+    return Incident(
+      id,
+      device,
+      title,
+      time,
+      detail,
+      urgent: json['urgent'] == true,
+      stage: Stage.values.byName(stage),
+      history: history.cast<String>(),
+      assignee: json['assignee'] as String?,
+      sourceAlertKey: json['sourceAlertKey'] as String?,
+      version: version,
+    );
+  }
   Grant get needed => switch (stage) {
         Stage.open => Grant.acknowledge,
         Stage.accepted => Grant.assign,
@@ -83,6 +127,7 @@ class Incident {
 
 abstract interface class GridRepository {
   Future<List<Site>> load();
-  Future<Incident> advance(String site, Incident current, String note);
+  Future<Incident> advance(String site, Incident current, String note,
+      {String? assignee});
   Future<String> command(String site, Asset asset, String reason);
 }

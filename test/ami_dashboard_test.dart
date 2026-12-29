@@ -128,15 +128,15 @@ void main() {
 
   testWidgets('live AMI shell requests quality and alert APIs', (tester) async {
     final paths = <String>[];
-    final payloads = <String, Map<String, dynamic>>{};
     final repository = StationsRepository(user, client: MockClient((request) {
       paths.add(request.url.path);
-      if (request.method == 'POST') {
-        payloads[request.url.path] =
-            jsonDecode(request.body) as Map<String, dynamic>;
-      }
       final response = switch (request.url.path) {
         '/api/account/me' => {'displayName': 'AMI'},
+        '/api/mobile/v1/incidents' => {
+            'incidents': [],
+            'page': 1,
+            'hasMore': false
+          },
         '/api/thongkechatluong' => {
             'rows1': [
               {
@@ -184,16 +184,18 @@ void main() {
               }
             ]
           },
-        '/api/canhbao_ds_canhbaovanhanh' => {
-            'rows1': [
+        '/api/mobile/v1/alerts' => {
+            'alerts': [
               {
-                'stt': 1,
-                'madiemdo': '100001',
-                'ten_khachhang': 'No data meter',
-                'tgcanhbao': '08:15',
-                'tgcanhbaogannhat': '09:23',
-                'tencanhbao': 'Mất dữ liệu',
-                'noidungcanhbao': 'Chưa nhận dữ liệu trong ngày',
+                'sourceAlertKey': List.filled(64, 'b').join(),
+                'meterId': '100001',
+                'customerName': 'No data meter',
+                'alertTime': '08:15',
+                'latestAlertTime': '09:23',
+                'alertType': 'Mất dữ liệu',
+                'description': 'Chưa nhận dữ liệu trong ngày',
+                'sequence': '1',
+                'incident': null,
               }
             ]
           },
@@ -228,6 +230,7 @@ void main() {
     expect(tester.widget<LinearProgressIndicator>(longBienDataBar).value, .985);
     expect(paths.toSet(), {
       '/api/account/me',
+      '/api/mobile/v1/incidents',
       '/api/thongkechatluong',
       '/api/thongkechatluong_getdiemdoloi',
     });
@@ -235,13 +238,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Cảnh báo vận hành'), findsOneWidget);
     expect(find.text('Chưa nhận dữ liệu trong ngày'), findsOneWidget);
-    expect(paths.last, '/api/canhbao_ds_canhbaovanhanh');
-    expect(payloads[paths.last], {
-      'v_danhmucid': user.categoryId,
-      'v_type': '-1',
-      'v_meterid': -1,
-    });
+    expect(paths.last, '/api/mobile/v1/alerts');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('AMI ticket list fetches subsequent API pages', (tester) async {
+    final requestedPages = <String>[];
+    final repository = StationsRepository(user, client: MockClient((request) {
+      if (request.url.path == '/api/mobile/v1/incidents') {
+        final page = request.url.queryParameters['page']!;
+        requestedPages.add(page);
+        final number = int.parse(page);
+        final incident = {
+          'id': number == 1
+              ? 'e4e79751-6701-4f61-94d9-bda08a8a2658'
+              : 'b3e44963-0813-423e-8e4a-030fe6a13aac',
+          'device': '123456782',
+          'title': 'Phiếu trang $number',
+          'time': '2026-12-29T02:23:00.000Z',
+          'detail': 'Kiểm tra modem',
+          'stage': 'open',
+          'assignee': null,
+          'version': 1,
+          'sourceAlertKey': null,
+          'history': ['Đã tạo phiếu']
+        };
+        return Future.value(http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'incidents': [incident],
+              'page': number,
+              'hasMore': number == 1
+            })),
+            200));
+      }
+      if (request.url.path == '/api/thongkechatluong') {
+        return Future.value(http.Response.bytes(
+            utf8.encode(jsonEncode({'cv_1': [], 'cv_2': []})), 200));
+      }
+      if (request.url.path == '/api/account/me') {
+        return Future.value(http.Response.bytes(
+            utf8.encode(jsonEncode({'displayName': 'AMI'})), 200));
+      }
+      throw StateError('Unexpected endpoint: ${request.url.path}');
+    }));
+
+    await tester.pumpWidget(
+        MaterialApp(home: GridShell(user: user, repository: repository)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Phiếu trang 1'), findsOneWidget);
+    expect(find.text('Tải thêm phiếu'), findsOneWidget);
+
+    await tester.tap(find.text('Tải thêm phiếu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Phiếu trang 2'), findsOneWidget);
+    expect(requestedPages, ['1', '2']);
   });
 
   testWidgets('AMI refresh keeps the previous dashboard visible while loading',

@@ -642,22 +642,28 @@ List<Widget> _withBlockSpacing(List<Widget> children) => [
     ];
 
 class AmiTicketRequest {
-  final String assignee;
   final String description;
-  const AmiTicketRequest(this.assignee, this.description);
+  const AmiTicketRequest(this.description);
 }
 
 Future<AmiTicketRequest?> requestAmiTicket(
-    BuildContext context, AmiMeterPoint point) {
+    BuildContext context, AmiMeterPoint point,
+    {required bool localOnly, String? initialDescription}) {
   return showModalBottomSheet<AmiTicketRequest>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => _AmiTicketRequestSheet(point: point));
+      builder: (context) => _AmiTicketRequestSheet(
+          point: point,
+          localOnly: localOnly,
+          initialDescription: initialDescription));
 }
 
 class _AmiTicketRequestSheet extends StatefulWidget {
   final AmiMeterPoint point;
-  const _AmiTicketRequestSheet({required this.point});
+  final bool localOnly;
+  final String? initialDescription;
+  const _AmiTicketRequestSheet(
+      {required this.point, required this.localOnly, this.initialDescription});
 
   @override
   State<_AmiTicketRequestSheet> createState() => _AmiTicketRequestSheetState();
@@ -666,7 +672,12 @@ class _AmiTicketRequestSheet extends StatefulWidget {
 class _AmiTicketRequestSheetState extends State<_AmiTicketRequestSheet> {
   final _formKey = GlobalKey<FormState>();
   final _description = TextEditingController();
-  String? _assignee;
+
+  @override
+  void initState() {
+    super.initState();
+    _description.text = widget.initialDescription ?? '';
+  }
 
   @override
   void dispose() {
@@ -691,30 +702,11 @@ class _AmiTicketRequestSheetState extends State<_AmiTicketRequestSheet> {
                 Text('${widget.point.asset.name} • ${widget.point.asset.id}'),
                 const SizedBox(height: 8),
                 Text(
-                    'Phiếu hiện được lưu trong phiên ứng dụng; chưa gửi lên hệ thống hiện trường.',
+                    widget.localOnly
+                        ? 'Đang ở chế độ dữ liệu mẫu; phiếu chỉ lưu trong phiên ứng dụng.'
+                        : 'Phiếu sẽ được lưu trên hệ thống SmartGrid và có thể theo dõi tiến độ xử lý.',
                     style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                    initialValue: _assignee,
-                    decoration: const InputDecoration(
-                        labelText: 'Nhân viên hiện trường',
-                        border: OutlineInputBorder()),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'Đội hiện trường 1',
-                          child: Text('Đội hiện trường 1')),
-                      DropdownMenuItem(
-                          value: 'Đội hiện trường 2',
-                          child: Text('Đội hiện trường 2')),
-                      DropdownMenuItem(
-                          value: 'Đội hiện trường 3',
-                          child: Text('Đội hiện trường 3'))
-                    ],
-                    onChanged: (value) => setState(() => _assignee = value),
-                    validator: (value) => value == null
-                        ? 'Chọn nhân viên tiếp nhận phiếu'
-                        : null),
-                const SizedBox(height: 12),
                 TextFormField(
                     controller: _description,
                     minLines: 2,
@@ -732,9 +724,7 @@ class _AmiTicketRequestSheetState extends State<_AmiTicketRequestSheet> {
                     onPressed: () {
                       if (!_formKey.currentState!.validate()) return;
                       Navigator.pop(
-                          context,
-                          AmiTicketRequest(
-                              _assignee!, _description.text.trim()));
+                          context, AmiTicketRequest(_description.text.trim()));
                     },
                     child: const Text('Tạo phiếu')),
                 TextButton(

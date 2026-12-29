@@ -28,7 +28,9 @@ class _IncidentViewState extends State<IncidentView> {
 
   @override
   Widget build(BuildContext context) {
-    final e = widget.event, a = widget.site.asset(e.device);
+    final e = widget.event;
+    final a =
+        widget.site.assets.where((asset) => asset.id == e.device).firstOrNull;
     final action = switch (e.stage) {
       Stage.open => 'Tiếp nhận',
       Stage.accepted => 'Giao việc',
@@ -41,14 +43,20 @@ class _IncidentViewState extends State<IncidentView> {
       line(e.id, e.time),
       Text(e.detail),
       const SizedBox(height: 14),
-      link(a.name, a.id, a.module.icon, () => widget.open(a)),
+      if (a == null)
+        line('Điểm đo', e.device)
+      else
+        link(a.name, a.id, a.module.icon, () => widget.open(a)),
       heading('Nhật ký xử lý'),
       line('Trạng thái', e.stage.label),
+      if (e.assignee != null) line('Đội phụ trách', e.assignee!),
       for (final entry in e.history)
         ListTile(
             leading: const Icon(Icons.check_circle_outline),
             title: Text(entry)),
-      if (action.isNotEmpty && widget.site.allows(a, e.needed)) ...[
+      if (action.isNotEmpty &&
+          a != null &&
+          widget.site.allows(a, e.needed)) ...[
         const SizedBox(height: 12),
         TextField(
             controller: note,
@@ -70,10 +78,13 @@ class _IncidentViewState extends State<IncidentView> {
                     }
                     setState(() => busy = true);
                     try {
+                      final assignee = e.stage == Stage.accepted ? text : null;
                       final result = widget.localOnly
-                          ? e.advance('$action $text'.trim())
-                          : await widget.repository
-                              .advance(widget.site.id, e, '$action $text');
+                          ? e.advance('$action $text'.trim(),
+                              assignee: assignee)
+                          : await widget.repository.advance(
+                              widget.site.id, e, '$action $text',
+                              assignee: assignee);
                       if (mounted) {
                         note.clear();
                         widget.changed(result);

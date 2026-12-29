@@ -13,6 +13,7 @@ class StationApiException implements Exception {
   String toString() => switch (status) {
         401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
         403 => 'Tài khoản không có quyền xem tổng quan trạm.',
+        409 => 'Phiếu vừa được cập nhật ở nơi khác. Hãy tải lại dữ liệu.',
         _ => 'Không tải được dữ liệu SmartGrid ($status).',
       };
 }
@@ -104,6 +105,7 @@ class AmiMissingMeter {
 }
 
 class AmiOperationalAlert {
+  final String sourceAlertKey;
   final String meterId;
   final String customerName;
   final String alertTime;
@@ -111,8 +113,10 @@ class AmiOperationalAlert {
   final String alertType;
   final String description;
   final String sequence;
+  final Incident? incident;
 
   const AmiOperationalAlert({
+    required this.sourceAlertKey,
     required this.meterId,
     required this.customerName,
     required this.alertTime,
@@ -120,18 +124,48 @@ class AmiOperationalAlert {
     required this.alertType,
     required this.description,
     required this.sequence,
+    this.incident,
   });
 
-  factory AmiOperationalAlert.fromJson(Map<String, dynamic> json) =>
-      AmiOperationalAlert(
-        meterId: _amiAlertText(json['madiemdo']),
-        customerName: _amiAlertText(json['ten_khachhang']),
-        alertTime: _amiAlertText(json['tgcanhbao']),
-        latestAlertTime: _amiAlertText(json['tgcanhbaogannhat']),
-        alertType: _amiAlertText(json['tencanhbao']),
-        description: _amiAlertText(json['noidungcanhbao']),
-        sequence: _amiAlertText(json['stt']),
-      );
+  factory AmiOperationalAlert.fromJson(Map<String, dynamic> json) {
+    final sourceAlertKey = json['sourceAlertKey'];
+    final meterId = json['meterId'];
+    if (sourceAlertKey is! String ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceAlertKey) ||
+        meterId is! String ||
+        !RegExp(r'^[0-9]{1,20}$').hasMatch(meterId)) {
+      throw const FormatException('Định danh cảnh báo AMI không hợp lệ.');
+    }
+    final rawIncident = json['incident'];
+    if (rawIncident != null && rawIncident is! Map<String, dynamic>) {
+      throw const FormatException('Phiếu liên kết với cảnh báo không hợp lệ.');
+    }
+    return AmiOperationalAlert(
+      sourceAlertKey: sourceAlertKey,
+      meterId: meterId,
+      customerName: _amiAlertText(json['customerName']),
+      alertTime: _amiAlertText(json['alertTime']),
+      latestAlertTime: _amiAlertText(json['latestAlertTime']),
+      alertType: _amiAlertText(json['alertType']),
+      description: _amiAlertText(json['description']),
+      sequence: _amiAlertText(json['sequence']),
+      incident: rawIncident == null
+          ? null
+          : Incident.fromJson(rawIncident as Map<String, dynamic>),
+    );
+  }
+}
+
+class MobileIncidentPage {
+  final List<Incident> incidents;
+  final int page;
+  final bool hasMore;
+
+  const MobileIncidentPage({
+    required this.incidents,
+    required this.page,
+    required this.hasMore,
+  });
 }
 
 String _amiAlertText(Object? value) =>
@@ -173,15 +207,16 @@ class StationsRepository implements GridRepository {
   StationsRepository(this.user,
       {this.client, this.baseUrl = SmartGridAuthRepository.baseUrl});
 
-  Future<dynamic> _request(String path, {Map<String, dynamic>? body}) async {
+  Future<dynamic> _request(String path,
+      {Map<String, dynamic>? body, String? method}) async {
     final token = user.accessToken;
     if (token == null || token.trim().isEmpty) {
       throw const StationApiException(401);
     }
     final connection = client ?? http.Client();
     try {
-      final request = http.Request(
-          body == null ? 'GET' : 'POST', Uri.parse(baseUrl).resolve(path))
+      final request = http.Request(method ?? (body == null ? 'GET' : 'POST'),
+          Uri.parse(baseUrl).resolve(path))
         ..followRedirects = false
         ..headers.addAll({
           'Accept': 'application/json',
@@ -196,9 +231,10 @@ class StationsRepository implements GridRepository {
           .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StationApiException(response.statusCode);
       }
+      if (response.bodyBytes.isEmpty) return null;
       return jsonDecode(utf8.decode(response.bodyBytes));
     } finally {
       if (client == null) connection.close();
@@ -259,22 +295,21 @@ class StationsRepository implements GridRepository {
 
   Future<List<AmiOperationalAlert>> loadAmiOperationalAlerts(
       {String? categoryId, String type = '-1', int meterId = -1}) async {
-    final category = (categoryId ?? user.categoryId)?.trim() ?? '';
-    if (category.isEmpty) {
+    final category = user.categoryId?.trim() ?? '';
+    if (category.isEmpty ||
+        (categoryId != null && categoryId.trim() != category)) {
       throw const FormatException(
-          'Tài khoản chưa có mã danh mục AMI. Hãy đăng nhập lại.');
+          'Danh mục yêu cầu không khớp với tài khoản đang đăng nhập.');
     }
-    final response = await _request('/api/canhbao_ds_canhbaovanhanh', body: {
-      'v_danhmucid': category,
-      'v_type': type,
-      'v_meterid': meterId,
-    });
-    final rows = switch (response) {
-      List<dynamic> list => list,
-      Map<String, dynamic> map =>
-        map['cv_1'] ?? map['rows1'] ?? map['rows'] ?? const <dynamic>[],
-      _ => throw const FormatException('Danh sách cảnh báo AMI không hợp lệ.')
-    };
+    final parameters = <String, String>{'type': type};
+    if (meterId != -1) parameters['meterId'] = '$meterId';
+    final path = Uri(path: '/api/mobile/v1/alerts', queryParameters: parameters)
+        .toString();
+    final response = await _request(path);
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException('Danh sách cảnh báo AMI không hợp lệ.');
+    }
+    final rows = response['alerts'];
     if (rows is! List) {
       throw const FormatException('Danh sách cảnh báo AMI không hợp lệ.');
     }
@@ -284,6 +319,85 @@ class StationsRepository implements GridRepository {
       }
       return AmiOperationalAlert.fromJson(row);
     }).toList();
+  }
+
+  Future<MobileIncidentPage> loadMobileIncidents(
+      {String? status, String? meterId, int page = 1, int limit = 50}) async {
+    final parameters = <String, String>{
+      'page': '$page',
+      'limit': '$limit',
+      if (status != null) 'status': status,
+      if (meterId != null) 'meterId': meterId,
+    };
+    final path = Uri(
+            path: '/api/mobile/v1/incidents',
+            queryParameters: parameters.isEmpty ? null : parameters)
+        .toString();
+    final response = await _request(path);
+    if (response is! Map<String, dynamic> || response['incidents'] is! List) {
+      throw const FormatException('Danh sách phiếu xử lý không hợp lệ.');
+    }
+    final responsePage = response['page'];
+    final hasMore = response['hasMore'];
+    if (responsePage is! int || responsePage != page || hasMore is! bool) {
+      throw const FormatException('Phân trang phiếu xử lý không hợp lệ.');
+    }
+    final incidents = (response['incidents'] as List).map((row) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Bản ghi phiếu xử lý không hợp lệ.');
+      }
+      return Incident.fromJson(row);
+    }).toList();
+    return MobileIncidentPage(
+        incidents: incidents, page: responsePage, hasMore: hasMore);
+  }
+
+  Future<Incident> createMobileIncident({
+    required String meterId,
+    required String title,
+    required String description,
+    String? sourceAlertKey,
+  }) async {
+    final response = await _request('/api/mobile/v1/incidents', body: {
+      'meterId': meterId,
+      'title': title,
+      'description': description,
+      if (sourceAlertKey != null) 'sourceAlertKey': sourceAlertKey,
+    });
+    if (response is! Map<String, dynamic> ||
+        response['incident'] is! Map<String, dynamic>) {
+      throw const FormatException('Phiếu xử lý trả về không hợp lệ.');
+    }
+    return Incident.fromJson(response['incident'] as Map<String, dynamic>);
+  }
+
+  @override
+  Future<Incident> advance(String site, Incident current, String note,
+      {String? assignee}) async {
+    if (current.stage == Stage.closed) throw StateError('Closed');
+    final response = await _request(
+      '/api/mobile/v1/incidents/${Uri.encodeComponent(current.id)}',
+      method: 'PATCH',
+      body: {
+        'expectedStage': current.stage.name,
+        'expectedVersion': current.version,
+        'note': note,
+        if (assignee != null) 'assignee': assignee,
+      },
+    );
+    if (response is! Map<String, dynamic> ||
+        response['incident'] is! Map<String, dynamic>) {
+      throw const FormatException('Cập nhật phiếu trả về không hợp lệ.');
+    }
+    final result =
+        Incident.fromJson(response['incident'] as Map<String, dynamic>);
+    if (result.id != current.id ||
+        result.device != current.device ||
+        result.stage.index != current.stage.index + 1 ||
+        result.version != current.version + 1) {
+      throw const FormatException('Trạng thái phiếu cập nhật không hợp lệ.');
+    }
+    return result;
   }
 
   Map<String, dynamic> _amiPayload(String? categoryId, DateTime at) {
@@ -534,9 +648,6 @@ class StationsRepository implements GridRepository {
     }).toList();
   }
 
-  @override
-  Future<Incident> advance(String site, Incident current, String note) async =>
-      throw UnsupportedError('API tổng quan chỉ đọc dữ liệu');
   @override
   Future<String> command(String site, Asset asset, String reason) async =>
       throw UnsupportedError('API tổng quan chỉ đọc dữ liệu');
