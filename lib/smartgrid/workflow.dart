@@ -23,6 +23,7 @@ class IncidentView extends StatefulWidget {
 class _IncidentViewState extends State<IncidentView> {
   bool busy = false, loading = false, synchronized = false;
   String? error;
+  MobileIncidentPermissions? permissions;
   int requestId = 0;
   late Incident event = widget.event;
   final note = TextEditingController();
@@ -61,8 +62,15 @@ class _IncidentViewState extends State<IncidentView> {
       error = null;
     });
     try {
-      final next = await (widget.repository as StationsRepository)
-          .loadMobileIncident(event.id);
+      final repository = widget.repository as StationsRepository;
+      final access = await repository.loadMobileIncidentPermissions();
+      if (!mounted || id != requestId) return;
+      setState(() => permissions = access);
+      if (!access.canViewIncidents) {
+        throw const StationApiException(403,
+            code: 'DASHBOARD_PERMISSION_REQUIRED');
+      }
+      final next = await repository.loadMobileIncident(event.id);
       if (!mounted || id != requestId) return;
       if (next.device != event.device || next.version < event.version) {
         throw const FormatException('Dữ liệu phiếu tải lại không nhất quán.');
@@ -112,7 +120,10 @@ class _IncidentViewState extends State<IncidentView> {
         synchronized = false;
         error = exception.toString();
       });
-      if (exception.status == 409) {
+      if (exception.status == 403) {
+        await loadDetails();
+        if (mounted) setState(() => error = exception.toString());
+      } else if (exception.status == 409) {
         await loadDetails();
         if (!mounted) return;
         setState(() => error = synchronized
@@ -154,7 +165,9 @@ class _IncidentViewState extends State<IncidentView> {
     };
     // Live incident permissions are enforced by the API. A linked meter need
     // not appear in the currently loaded station/device page to process a ticket.
-    final canAct = live || (a != null && widget.site.allows(a, e.needed));
+    final canAct = live
+        ? permissions?.canProcessIncident == true
+        : (a != null && widget.site.allows(a, e.needed));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       heading(e.title),
       Text('#${e.id}', style: Theme.of(context).textTheme.bodySmall),
@@ -187,6 +200,9 @@ class _IncidentViewState extends State<IncidentView> {
       line('Trạng thái', e.stage.label),
       if (e.assignee != null) line('Đội phụ trách', e.assignee!),
       IncidentHistory(e),
+      if (live && synchronized && !canAct && action.isNotEmpty)
+        const Text(
+            'Tài khoản chỉ có quyền xem phiếu; chưa được cấp quyền xử lý (49).'),
       if (action.isNotEmpty && canAct) ...[
         const SizedBox(height: 12),
         TextField(

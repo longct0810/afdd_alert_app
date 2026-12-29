@@ -14,7 +14,17 @@ class StationApiException implements Exception {
   String toString() {
     final message = switch (code) {
       'METER_NOT_IN_ALERT_SCOPE' =>
-        'Điểm đo chưa có trong cảnh báo vận hành hiện tại. Hãy tạo phiếu từ trung tâm cảnh báo.',
+        'Máy chủ đang dùng kiểm tra điểm đo cũ. Vui lòng liên hệ quản trị viên để cập nhật API.',
+      'METER_NOT_IN_ACCOUNT_SCOPE' =>
+        'Không tìm thấy điểm đo trong phạm vi tài khoản. Vui lòng làm mới danh sách hoặc liên hệ quản trị viên.',
+      'METER_IDENTIFIER_AMBIGUOUS' =>
+        'Định danh đang trùng nhiều điểm đo. Cần mã điểm đo nội bộ hoặc kiểm tra lại danh mục thiết bị.',
+      'INCIDENT_CREATE_PERMISSION_REQUIRED' =>
+        'Tài khoản chưa được cấp quyền Tạo phiếu yêu cầu xử lý (48).',
+      'INCIDENT_PROCESS_PERMISSION_REQUIRED' =>
+        'Tài khoản chưa được cấp quyền Xử lý phiếu yêu cầu (49).',
+      'DASHBOARD_PERMISSION_REQUIRED' =>
+        'Tài khoản chưa được cấp quyền Xem Bảng điều khiển (35).',
       'SOURCE_ALERT_NOT_FOUND' =>
         'Cảnh báo nguồn không còn trong phạm vi hiện tại. Vui lòng làm mới danh sách.',
       'SESSION_ACCOUNT_MISMATCH' =>
@@ -32,6 +42,50 @@ class StationApiException implements Exception {
         }
     };
     return requestId == null ? message : '$message Mã tra cứu: $requestId';
+  }
+}
+
+enum MeterIdentifierType {
+  meterId('Mã điểm đo nội bộ'),
+  meterNumber('Số công tơ'),
+  pointCode('Mã điểm đo khách hàng'),
+  meterCode('Mã cột');
+
+  final String label;
+  const MeterIdentifierType(this.label);
+}
+
+class MobileIncidentPermissions {
+  final bool canViewAlerts,
+      canViewIncidents,
+      canCreateIncident,
+      canProcessIncident;
+  const MobileIncidentPermissions({
+    required this.canViewAlerts,
+    required this.canViewIncidents,
+    required this.canCreateIncident,
+    required this.canProcessIncident,
+  });
+  factory MobileIncidentPermissions.fromJson(Map<String, dynamic> json) {
+    const keys = [
+      'canViewAlerts',
+      'canViewIncidents',
+      'canCreateIncident',
+      'canProcessIncident'
+    ];
+    if (keys.any((key) => json[key] is! bool) ||
+        (json['canCreateIncident'] == true &&
+            json['canViewIncidents'] != true) ||
+        (json['canProcessIncident'] == true &&
+            json['canViewIncidents'] != true)) {
+      throw const FormatException('Thông tin quyền phiếu xử lý không hợp lệ.');
+    }
+    return MobileIncidentPermissions(
+      canViewAlerts: json['canViewAlerts'] as bool,
+      canViewIncidents: json['canViewIncidents'] as bool,
+      canCreateIncident: json['canCreateIncident'] as bool,
+      canProcessIncident: json['canProcessIncident'] as bool,
+    );
   }
 }
 
@@ -77,6 +131,7 @@ class AmiQualityGroup {
 
 class AmiMissingMeter {
   final String id;
+  final String? canonicalMeterId;
   final String categoryId;
   final String customerName;
   final String meterNumber;
@@ -87,6 +142,7 @@ class AmiMissingMeter {
 
   const AmiMissingMeter({
     required this.id,
+    this.canonicalMeterId,
     required this.categoryId,
     required this.customerName,
     required this.meterNumber,
@@ -101,15 +157,22 @@ class AmiMissingMeter {
     if (categoryId.isEmpty) {
       throw const FormatException('Thiếu mã danh mục của điểm đo lỗi.');
     }
+    final rawCanonical = json['meterid'] ?? json['meter_id'];
+    final canonical = rawCanonical?.toString().trim();
+    if (canonical != null && !RegExp(r'^[0-9]{1,20}$').hasMatch(canonical)) {
+      throw const FormatException('Mã điểm đo nội bộ không hợp lệ.');
+    }
     final meterNumber = json['socongto']?.toString().trim() ?? '';
     final meterCode = json['macot']?.toString().trim();
-    final id = meterNumber.isNotEmpty
-        ? meterNumber
-        : meterCode != null && meterCode.isNotEmpty
-            ? meterCode
-            : '$categoryId-$index';
+    final id = canonical ??
+        (meterNumber.isNotEmpty
+            ? meterNumber
+            : meterCode != null && meterCode.isNotEmpty
+                ? meterCode
+                : '$categoryId-$index');
     return AmiMissingMeter(
       id: id,
+      canonicalMeterId: canonical,
       categoryId: categoryId,
       customerName: json['tenkhachhang']?.toString().trim() ?? '',
       meterNumber: meterNumber,
@@ -221,6 +284,23 @@ class StationsRepository implements GridRepository {
   final http.Client? client;
   final String baseUrl;
   Map<String, dynamic>? profile;
+  final Map<(MeterIdentifierType, String), String> _confirmedMeterIds = {};
+
+  String? confirmedMeterId(MeterIdentifierType type, String value) =>
+      type == MeterIdentifierType.meterId
+          ? value
+          : _confirmedMeterIds[(type, value)];
+
+  Future<MobileIncidentPermissions> loadMobileIncidentPermissions() async {
+    final response = await _request('/api/mobile/v1/permissions');
+    if (response is! Map<String, dynamic> ||
+        response['permissions'] is! Map<String, dynamic>) {
+      throw const FormatException('Thông tin quyền phiếu xử lý không hợp lệ.');
+    }
+    return MobileIncidentPermissions.fromJson(
+        response['permissions'] as Map<String, dynamic>);
+  }
+
   StationsRepository(this.user,
       {this.client, this.baseUrl = SmartGridAuthRepository.baseUrl});
 
@@ -404,9 +484,12 @@ class StationsRepository implements GridRepository {
     required String title,
     required String description,
     String? sourceAlertKey,
+    MeterIdentifierType? meterIdentifierType,
   }) async {
     final response = await _request('/api/mobile/v1/incidents', body: {
       'meterId': meterId,
+      if (meterIdentifierType != null)
+        'meterIdentifierType': meterIdentifierType.name,
       'title': title,
       'description': description,
       if (sourceAlertKey != null) 'sourceAlertKey': sourceAlertKey,
@@ -415,7 +498,17 @@ class StationsRepository implements GridRepository {
         response['incident'] is! Map<String, dynamic>) {
       throw const FormatException('Phiếu xử lý trả về không hợp lệ.');
     }
-    return Incident.fromJson(response['incident'] as Map<String, dynamic>);
+    final incident =
+        Incident.fromJson(response['incident'] as Map<String, dynamic>);
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(incident.device) ||
+        (meterIdentifierType == MeterIdentifierType.meterId &&
+            incident.device != meterId)) {
+      throw const FormatException('Mã điểm đo của phiếu trả về không hợp lệ.');
+    }
+    if (meterIdentifierType != null) {
+      _confirmedMeterIds[(meterIdentifierType, meterId)] = incident.device;
+    }
+    return incident;
   }
 
   @override

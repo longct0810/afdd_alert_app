@@ -128,6 +128,7 @@ void main() {
                 child: AmiAlertsPage(
                     repository: AlertTestRepository([untrackedAlert]),
                     categoryId: '001001',
+                    canCreateTicket: true,
                     onCreateTicket: (alert) async {
                       selected = alert;
                     })))));

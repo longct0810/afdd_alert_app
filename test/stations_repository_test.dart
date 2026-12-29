@@ -380,7 +380,7 @@ void main() {
     final repo = StationsRepository(user,
         client: MockClient((request) async => http.Response(
             jsonEncode({
-              'error': 'METER_NOT_IN_ALERT_SCOPE',
+              'error': 'METER_NOT_IN_ACCOUNT_SCOPE',
               'requestId': 'ref-123',
               'message': 'internal SQL secret'
             }),
@@ -390,8 +390,8 @@ void main() {
       fail('Expected a typed API error');
     } on StationApiException catch (error) {
       expect(error.status, 404);
-      expect(error.code, 'METER_NOT_IN_ALERT_SCOPE');
-      expect(error.toString(), contains('trung tâm cảnh báo'));
+      expect(error.code, 'METER_NOT_IN_ACCOUNT_SCOPE');
+      expect(error.toString(), contains('phạm vi tài khoản'));
       expect(error.toString(), contains('ref-123'));
       expect(error.toString(), isNot(contains('internal SQL secret')));
     }

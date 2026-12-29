@@ -106,6 +106,7 @@ void main() {
         home: Scaffold(
             body: SingleChildScrollView(
                 child: AmiOverview(
+                    canCreateTicket: true,
                     site: const Site('001001002001', 'ĐIỆN LỰC TỪ LIÊM', '',
                         {Module.meter: <Grant>{}}, [], [], {}),
                     repository: repository,
@@ -131,6 +132,14 @@ void main() {
     final repository = StationsRepository(user, client: MockClient((request) {
       paths.add(request.url.path);
       final response = switch (request.url.path) {
+        '/api/mobile/v1/permissions' => {
+            'permissions': {
+              'canViewAlerts': true,
+              'canViewIncidents': true,
+              'canCreateIncident': true,
+              'canProcessIncident': true
+            }
+          },
         '/api/account/me' => {'displayName': 'AMI'},
         '/api/mobile/v1/incidents' => {
             'incidents': [],
@@ -230,6 +239,7 @@ void main() {
     expect(tester.widget<LinearProgressIndicator>(longBienDataBar).value, .985);
     expect(paths.toSet(), {
       '/api/account/me',
+      '/api/mobile/v1/permissions',
       '/api/mobile/v1/incidents',
       '/api/thongkechatluong',
       '/api/thongkechatluong_getdiemdoloi',
@@ -245,6 +255,18 @@ void main() {
   testWidgets('AMI ticket list fetches subsequent API pages', (tester) async {
     final requestedPages = <String>[];
     final repository = StationsRepository(user, client: MockClient((request) {
+      if (request.url.path == '/api/mobile/v1/permissions') {
+        return Future.value(http.Response(
+            jsonEncode({
+              'permissions': {
+                'canViewAlerts': true,
+                'canViewIncidents': true,
+                'canCreateIncident': true,
+                'canProcessIncident': true
+              }
+            }),
+            200));
+      }
       if (request.url.path == '/api/mobile/v1/incidents') {
         final page = request.url.queryParameters['page']!;
         requestedPages.add(page);
@@ -304,6 +326,7 @@ void main() {
         home: Scaffold(
             body: SingleChildScrollView(
                 child: AmiOverview(
+                    canCreateTicket: true,
                     site: const Site('001001002001', 'ĐIỆN LỰC', '',
                         {Module.meter: <Grant>{}}, [], [], {}),
                     repository: repository,

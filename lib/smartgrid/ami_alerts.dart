@@ -9,6 +9,7 @@ class AmiAlertsPage extends StatefulWidget {
   final StationsRepository repository;
   final String categoryId;
   final int refreshVersion;
+  final bool canCreateTicket;
   final Future<void> Function(AmiOperationalAlert alert)? onCreateTicket;
   final ValueChanged<Incident>? onOpenTicket;
 
@@ -17,6 +18,7 @@ class AmiAlertsPage extends StatefulWidget {
     required this.repository,
     required this.categoryId,
     this.refreshVersion = 0,
+    this.canCreateTicket = false,
     this.onCreateTicket,
     this.onOpenTicket,
   });
@@ -299,7 +301,8 @@ class _AmiAlertsPageState extends State<AmiAlertsPage> {
                               },
                               icon: const Icon(Icons.assignment_outlined),
                               label: const Text('Mở phiếu xử lý'))
-                      ] else if (widget.onCreateTicket != null) ...[
+                      ] else if (widget.onCreateTicket != null &&
+                          widget.canCreateTicket) ...[
                         const SizedBox(height: 16),
                         FilledButton.icon(
                             onPressed: () async {

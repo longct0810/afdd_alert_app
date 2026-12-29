@@ -43,6 +43,17 @@ Map<String, dynamic> incidentJson({String stage = 'open', int version = 1}) => {
 http.Response jsonResponse(Object body, [int status = 200]) =>
     http.Response.bytes(utf8.encode(jsonEncode(body)), status);
 
+Map<String, dynamic> permissionJson(
+        {bool create = true, bool process = true}) =>
+    {
+      'permissions': {
+        'canViewAlerts': true,
+        'canViewIncidents': true,
+        'canCreateIncident': create,
+        'canProcessIncident': process
+      }
+    };
+
 Future<void> mount(WidgetTester tester, StationsRepository repo,
     {ValueChanged<Incident>? changed}) async {
   tester.view.physicalSize = const Size(430, 1700);
@@ -61,6 +72,9 @@ Future<void> mount(WidgetTester tester, StationsRepository repo,
 class ShellIncidentRepository extends StationsRepository {
   ShellIncidentRepository()
       : super(user, client: MockClient((request) async {
+          if (request.url.path.endsWith('/permissions')) {
+            return jsonResponse(permissionJson());
+          }
           expect(request.url.path, '/api/mobile/v1/incidents/$incidentId');
           return jsonResponse({'incident': incidentJson()});
         }));
@@ -95,6 +109,52 @@ class ShellIncidentRepository extends StationsRepository {
 }
 
 void main() {
+  testWidgets('create-only permission never displays processing controls',
+      (tester) async {
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson(create: true, process: false));
+      }
+      expect(request.method, 'GET');
+      return jsonResponse({'incident': incidentJson()});
+    }));
+    await mount(tester, repo);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('incident-advance')), findsNothing);
+    expect(find.byKey(const ValueKey('incident-note')), findsNothing);
+    expect(
+        find.textContaining('chưa được cấp quyền xử lý (49)'), findsOneWidget);
+    expect(find.textContaining('Tài khoản 18'), findsOneWidget);
+  });
+
+  testWidgets(
+      'a revoked processing grant is re-read after 403 without retrying the write',
+      (tester) async {
+    var process = true, writes = 0;
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson(process: process));
+      }
+      if (request.method == 'PATCH') {
+        writes++;
+        process = false;
+        return jsonResponse(
+            {'error': 'INCIDENT_PROCESS_PERMISSION_REQUIRED'}, 403);
+      }
+      return jsonResponse({'incident': incidentJson()});
+    }));
+    await mount(tester, repo);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('incident-advance')));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(find.byKey(const ValueKey('incident-advance')), findsNothing);
+    expect(
+        find.textContaining(
+            'Tài khoản chưa được cấp quyền Xử lý phiếu yêu cầu (49).'),
+        findsOneWidget);
+  });
+
   testWidgets(
       'linked incident outside the loaded list opens and updates the shell without a range error',
       (tester) async {
@@ -128,6 +188,9 @@ void main() {
     final detail = Completer<http.Response>();
     final requests = <http.Request>[];
     final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson());
+      }
       requests.add(request);
       if (request.method == 'GET') return detail.future;
       final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -137,12 +200,7 @@ void main() {
           {'incident': incidentJson(stage: 'verified', version: 4)});
     }));
     await mount(tester, repo);
-    expect(
-        tester
-            .widget<FilledButton>(
-                find.byKey(const ValueKey('incident-advance')))
-            .onPressed,
-        isNull);
+    expect(find.byKey(const ValueKey('incident-advance')), findsNothing);
     detail.complete(jsonResponse(
         {'incident': incidentJson(stage: 'assigned', version: 3)}));
     await tester.pumpAndSettle();
@@ -163,6 +221,9 @@ void main() {
       (tester) async {
     var gets = 0, patches = 0;
     final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson());
+      }
       if (request.method == 'GET') {
         gets++;
         return jsonResponse({
@@ -208,6 +269,9 @@ void main() {
       (tester) async {
     var gets = 0;
     final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson());
+      }
       expect(request.method, 'GET');
       gets++;
       if (gets == 1) {
@@ -240,6 +304,9 @@ void main() {
       (tester) async {
     var gets = 0, patches = 0;
     final repo = StationsRepository(user, client: MockClient((request) async {
+      if (request.url.path.endsWith('/permissions')) {
+        return jsonResponse(permissionJson());
+      }
       if (request.method == 'GET') {
         gets++;
         return jsonResponse({'incident': incidentJson()});

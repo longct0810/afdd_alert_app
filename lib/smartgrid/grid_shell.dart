@@ -53,13 +53,68 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
   List<Site>? loadedSites;
   String? refreshError;
   bool sessionExpired = false;
-  int dataRevision = 0;
+  int dataRevision = 0, permissionRequestId = 0;
+  MobileIncidentPermissions? incidentPermissions;
+  String? incidentPermissionError;
+  bool loadingIncidentPermissions = false, requestingTicket = false;
+
+  Future<void> loadIncidentPermissions() async {
+    if (repo is! StationsRepository || !ami) return;
+    final requestId = ++permissionRequestId;
+    setState(() {
+      loadingIncidentPermissions = true;
+      incidentPermissionError = null;
+    });
+    try {
+      final permissions =
+          await (repo as StationsRepository).loadMobileIncidentPermissions();
+      if (!mounted || requestId != permissionRequestId) return;
+      setState(() => incidentPermissions = permissions);
+    } catch (error) {
+      if (!mounted || requestId != permissionRequestId) return;
+      setState(() {
+        incidentPermissions = null;
+        incidentPermissionError = error.toString();
+      });
+    } finally {
+      if (mounted && requestId == permissionRequestId) {
+        setState(() => loadingIncidentPermissions = false);
+      }
+    }
+  }
+
+  bool get canCreateIncident =>
+      demo ||
+      (!loadingIncidentPermissions &&
+          incidentPermissions?.canCreateIncident == true &&
+          !requestingTicket);
+
+  Widget incidentAccessStatus() {
+    if (loadingIncidentPermissions) return const LinearProgressIndicator();
+    if (incidentPermissionError != null) {
+      return Panel(
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+            'Không kiểm tra được quyền tạo/xử lý phiếu: $incidentPermissionError'),
+        TextButton(
+            onPressed: loadIncidentPermissions,
+            child: const Text('Kiểm tra lại quyền'))
+      ]));
+    }
+    if (incidentPermissions?.canCreateIncident == false) {
+      return const Panel(Text(
+          'Tài khoản chưa có quyền tạo phiếu yêu cầu xử lý. Liên hệ quản trị viên để được cấp quyền.'));
+    }
+    return const SizedBox.shrink();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (!home && repo is StationsRepository) {
       loadProfile();
+      if (ami) loadIncidentPermissions();
       refreshTimer =
           Timer.periodic(const Duration(seconds: 30), (_) => refresh());
     }
@@ -92,6 +147,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       refreshing = true;
     });
     try {
+      if (ami) await loadIncidentPermissions();
       final rows = await loadSites();
       final previousSites = <String, Site>{
         for (final oldSite in loadedSites ?? <Site>[]) oldSite.id: oldSite,
@@ -611,8 +667,10 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     if (ami) {
       return switch (tab) {
         0 => [
+            if (!demo) incidentAccessStatus(),
             AmiOverview(
                 site: site,
+                canCreateTicket: canCreateIncident,
                 repository: repo is StationsRepository
                     ? repo as StationsRepository
                     : null,
@@ -621,9 +679,9 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
                 openTicket: go,
                 createTicket: (point) => createAmiTicket(point))
           ],
-        1 => amiTickets(),
+        1 => [if (!demo) incidentAccessStatus(), ...amiTickets()],
         2 => system(),
-        3 => [amiAlertsPage()],
+        3 => [if (!demo) incidentAccessStatus(), amiAlertsPage()],
         _ => account()
       };
     }
@@ -766,6 +824,28 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
 
   Future<void> createAmiTicket(AmiMeterPoint point,
       {AmiOperationalAlert? alert}) async {
+    if (requestingTicket || point.identifierType == null) return;
+    setState(() => requestingTicket = true);
+    try {
+      if (!demo) {
+        await loadIncidentPermissions();
+        if (!mounted) return;
+        if (loadingIncidentPermissions ||
+            incidentPermissions?.canCreateIncident != true) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(incidentPermissionError ??
+                  'Tài khoản chưa được cấp quyền Tạo phiếu yêu cầu xử lý (48).')));
+          return;
+        }
+      }
+      await submitAmiTicket(point, alert: alert);
+    } finally {
+      if (mounted) setState(() => requestingTicket = false);
+    }
+  }
+
+  Future<void> submitAmiTicket(AmiMeterPoint point,
+      {AmiOperationalAlert? alert}) async {
     final request = await requestAmiTicket(context, point,
         localOnly: demo, initialDescription: alert?.description);
     if (request == null || !mounted) return;
@@ -774,12 +854,17 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
       try {
         ticket = await (repo as StationsRepository).createMobileIncident(
           meterId: point.asset.id,
+          meterIdentifierType: point.identifierType,
           title: alert?.alertType ?? 'Yêu cầu xử lý mất dữ liệu',
           description: request.description,
           sourceAlertKey: alert?.sourceAlertKey,
         );
       } on Exception catch (error) {
         if (mounted) {
+          if (error is StationApiException && error.status == 403) {
+            await loadIncidentPermissions();
+          }
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text('Không tạo được phiếu: $error')));
         }
@@ -798,8 +883,15 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() {
-      if (site.assets.every((asset) => asset.id != point.asset.id)) {
-        site.assets.add(point.asset);
+      if (site.assets.every((asset) => asset.id != ticket.device)) {
+        site.assets.add(Asset(
+            ticket.device,
+            point.asset.name,
+            point.asset.module,
+            point.asset.source,
+            point.asset.status,
+            point.asset.readings,
+            point.asset.series));
       }
       site.events.removeWhere((existing) => existing.id == ticket.id);
       site.events.insert(0, ticket);
@@ -876,6 +968,7 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
           categoryId: categoryId,
           refreshVersion: dataRevision,
           onOpenTicket: go,
+          canCreateTicket: canCreateIncident,
           onCreateTicket: (alert) => createAmiTicket(
               AmiMeterPoint(
                   asset: Asset(

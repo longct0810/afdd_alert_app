@@ -12,12 +12,14 @@ class AmiMeterPoint {
   final bool? connected;
   final bool? hasTodayData;
   final String? connectionCode;
+  final MeterIdentifierType? identifierType;
 
   const AmiMeterPoint(
       {required this.asset,
       required this.connected,
       required this.hasTodayData,
-      this.connectionCode});
+      this.connectionCode,
+      this.identifierType = MeterIdentifierType.meterId});
 
   factory AmiMeterPoint.fromAsset(Asset asset) {
     final readings = asset.readings;
@@ -44,6 +46,13 @@ class AmiMeterPoint {
       }, const []),
       connected: null,
       hasTodayData: false,
+      identifierType: meter.canonicalMeterId != null
+          ? MeterIdentifierType.meterId
+          : meter.meterNumber.isNotEmpty
+              ? MeterIdentifierType.meterNumber
+              : meter.meterCode?.isNotEmpty == true
+                  ? MeterIdentifierType.meterCode
+                  : null,
       connectionCode: meter.connectionCode,
     );
   }
@@ -62,6 +71,7 @@ class AmiOverview extends StatefulWidget {
   final ValueChanged<AmiMeterPoint> createTicket;
   final StationsRepository? repository;
   final int dataRevision;
+  final bool? canCreateTicket;
   final List<Incident> tickets;
   final ValueChanged<Incident>? openTicket;
   const AmiOverview(
@@ -70,6 +80,7 @@ class AmiOverview extends StatefulWidget {
       required this.createTicket,
       this.repository,
       this.dataRevision = 0,
+      this.canCreateTicket,
       this.tickets = const [],
       this.openTicket});
 
@@ -388,11 +399,7 @@ class _AmiOverviewState extends State<AmiOverview> {
           else if (missingMeters.isEmpty)
             const Panel(Text('Không có điểm đo thiếu dữ liệu trong ngày.'))
           else
-            for (final meter in missingMeters)
-              _MissingMeterCard(
-                  point: AmiMeterPoint.fromMissingMeter(meter),
-                  onCreate: () => widget
-                      .createTicket(AmiMeterPoint.fromMissingMeter(meter))),
+            for (final meter in missingMeters) _liveMissingMeter(meter),
           if (widget.tickets.isNotEmpty) ...[
             heading('Phiếu yêu cầu gần đây'),
             for (final ticket in widget.tickets.take(3))
@@ -401,6 +408,29 @@ class _AmiOverviewState extends State<AmiOverview> {
                   onTap: () => widget.openTicket?.call(ticket))
           ],
         ]));
+  }
+
+  Widget _liveMissingMeter(AmiMissingMeter meter) {
+    final point = AmiMeterPoint.fromMissingMeter(meter);
+    final type = point.identifierType;
+    final canonical = type == null
+        ? null
+        : widget.repository!.confirmedMeterId(type, point.asset.id);
+    final ticket = canonical == null
+        ? null
+        : widget.tickets
+            .where((ticket) =>
+                ticket.device == canonical && ticket.stage != Stage.closed)
+            .firstOrNull;
+    return _MissingMeterCard(
+        point: point,
+        ticket: ticket,
+        onOpen: ticket == null || widget.openTicket == null
+            ? null
+            : () => widget.openTicket!(ticket),
+        onCreate: widget.canCreateTicket == true && type != null
+            ? () => widget.createTicket(point)
+            : null);
   }
 }
 
@@ -536,8 +566,11 @@ String _amiPercentText(double? value) =>
 
 class _MissingMeterCard extends StatelessWidget {
   final AmiMeterPoint point;
-  final VoidCallback onCreate;
-  const _MissingMeterCard({required this.point, required this.onCreate});
+  final VoidCallback? onCreate;
+  final VoidCallback? onOpen;
+  final Incident? ticket;
+  const _MissingMeterCard(
+      {required this.point, this.onCreate, this.onOpen, this.ticket});
 
   @override
   Widget build(BuildContext context) =>
@@ -561,7 +594,8 @@ class _MissingMeterCard extends StatelessWidget {
                     style: const TextStyle(
                         fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 3),
-                Text('Mã điểm đo: ${point.asset.id}',
+                Text(
+                    '${point.identifierType?.label ?? 'Định danh chưa xác định'}: ${point.asset.id}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall)
@@ -590,12 +624,18 @@ class _MissingMeterCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall))
         ]),
         const SizedBox(height: 12),
-        FilledButton.icon(
-            onPressed: onCreate,
-            icon: const Icon(Icons.assignment_add),
-            label: const Text('Tạo phiếu yêu cầu xử lý'),
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)))
+        if (onOpen != null)
+          OutlinedButton.icon(
+              onPressed: onOpen,
+              icon: const Icon(Icons.assignment_outlined),
+              label: Text('Mở phiếu: ${ticket!.stage.label}'))
+        else if (onCreate != null)
+          FilledButton.icon(
+              onPressed: onCreate,
+              icon: const Icon(Icons.assignment_add),
+              label: const Text('Tạo phiếu yêu cầu xử lý'),
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44)))
       ]));
 }
 
@@ -699,7 +739,8 @@ class _AmiTicketRequestSheetState extends State<_AmiTicketRequestSheet> {
                 Text('Tạo phiếu yêu cầu xử lý',
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 6),
-                Text('${widget.point.asset.name} • ${widget.point.asset.id}'),
+                Text(
+                    '${widget.point.asset.name} • ${widget.point.identifierType?.label ?? 'Định danh'}: ${widget.point.asset.id}'),
                 const SizedBox(height: 8),
                 Text(
                     widget.localOnly
