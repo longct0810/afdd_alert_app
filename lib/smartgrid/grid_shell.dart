@@ -1,3 +1,4 @@
+import '../app_theme.dart';
 import '../dreamhome/screen.dart';
 import '../dreamhome/repository.dart';
 import '../afdd_mqtt/afdd_mqtt_screen.dart';
@@ -382,35 +383,11 @@ class _GridShellState extends State<GridShell> with WidgetsBindingObserver {
     if (home) {
       return DreamhomeScreen(repository: homeRepository, user: widget.user);
     }
-    final scheme = ColorScheme.fromSeed(
-            seedColor: home ? const Color(0xff126b64) : const Color(0xff278ded),
-            brightness: dark ? Brightness.dark : Brightness.light)
-        .copyWith(
-            surface: dark ? const Color(0xff091424) : const Color(0xffeff5ff),
-            surfaceContainer: dark ? const Color(0xff162942) : Colors.white);
+    final theme =
+        amissTheme(brightness: dark ? Brightness.dark : Brightness.light);
+    final scheme = theme.colorScheme;
     return Theme(
-        data: ThemeData(
-            useMaterial3: true,
-            colorScheme: scheme,
-            appBarTheme: AppBarTheme(
-                centerTitle: false,
-                backgroundColor: Colors.transparent,
-                scrolledUnderElevation: 0,
-                titleTextStyle: TextStyle(
-                    fontFamily: "Roboto",
-                    color: scheme.onSurface,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800)),
-            navigationBarTheme: NavigationBarThemeData(
-                height: 68,
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                indicatorColor:
-                    dark ? scheme.primaryContainer : const Color(0xffcfe6ff),
-                labelTextStyle: WidgetStatePropertyAll(TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface)))),
+        data: theme,
         child: FutureBuilder<List<Site>>(
             future: pending,
             builder: (context, snap) {

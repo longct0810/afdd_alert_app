@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 // This is a basic Flutter widget test.
 //
 // To perform an interaction with a widget in your test, use the WidgetTester
@@ -15,18 +16,21 @@ import 'package:afdd_alert_app/screens/login_screen.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 
 void main() {
-  setUpAll(() {
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
   });
 
   testWidgets('login opens without requesting a client-selected role',
       (WidgetTester tester) async {
     await tester.pumpWidget(const AfddAlertApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('ĐĂNG NHẬP HỆ THỐNG'));
     await tester.pumpAndSettle();
 
     expect(find.text('Đăng nhập'), findsOneWidget);
+    await tester.ensureVisible(find.text('ĐĂNG NHẬP'));
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pumpAndSettle();
 
@@ -52,11 +56,12 @@ void main() {
       find.widgetWithText(TextFormField, 'Mật khẩu'),
       'demo-password',
     );
+    await tester.ensureVisible(find.text('ĐĂNG NHẬP'));
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dreamhome'), findsOneWidget);
-    expect(find.text('Giám sát AFDD'), findsOneWidget);
+    expect(find.text('Nhà'), findsOneWidget);
     expect(find.text('Thiết bị'), findsOneWidget);
     await tester.tap(find.text('Cảnh báo'));
     await tester.pumpAndSettle();
@@ -81,6 +86,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Mật khẩu'),
       'demo-password',
     );
+    await tester.ensureVisible(find.text('ĐĂNG NHẬP'));
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pumpAndSettle();
 
@@ -116,6 +122,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Mật khẩu'),
       'wrong-password',
     );
+    await tester.ensureVisible(find.text('ĐĂNG NHẬP'));
     await tester.tap(find.text('ĐĂNG NHẬP'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -130,6 +137,8 @@ Future<void> _openLegacy(WidgetTester tester) async {
   final link = find.text('Mở giao diện AFDD cũ');
   await tester.scrollUntilVisible(link, 200,
       scrollable: find.byType(Scrollable).first);
+  await tester.ensureVisible(link);
+  await tester.pumpAndSettle();
   await tester.tap(link);
   await tester.pumpAndSettle();
 }

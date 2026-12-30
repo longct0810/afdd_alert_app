@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'brand.dart';
+import 'app_theme.dart';
 import 'screens/role_selector_screen.dart';
 
 Future<void> main() async {
@@ -17,11 +18,7 @@ class AfddAlertApp extends StatelessWidget {
     return MaterialApp(
       title: appName,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF154360),
-        scaffoldBackgroundColor: const Color(0xFFF4F6F8),
-      ),
+      theme: amissTheme(),
       home: const RoleSelectorScreen(),
     );
   }

@@ -1,4 +1,3 @@
-import '../smartgrid/art.dart';
 import '../brand.dart';
 import '../services/auth_repository.dart';
 import '../smartgrid/grid_shell.dart';
@@ -69,16 +68,8 @@ class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return Scaffold(
-      body: DecoratedBox(
-          decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                Color(0xffb6e3ff),
-                Color(0xffeff7ff),
-                Colors.white
-              ])),
+      body: ColoredBox(
+          color: Theme.of(context).colorScheme.surface,
           child: SafeArea(
               child: Center(
                   child: ConstrainedBox(
@@ -102,7 +93,23 @@ class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Color(0xff265492))),
                   const SizedBox(height: 12),
-                  const Center(child: GridScene()),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Column(children: [
+                      Icon(Icons.shield_outlined,
+                          size: 48, color: Color(0xFF155DB5)),
+                      SizedBox(height: 16),
+                      Text('An toàn điện trong tầm tay',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 26, fontWeight: FontWeight.w700)),
+                      SizedBox(height: 8),
+                      Text(
+                          'Giám sát thiết bị, theo dõi cảnh báo và phối hợp xử lý sự cố.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 16, height: 1.5)),
+                    ]),
+                  ),
                   const SizedBox(height: 18),
                   _RoleCard(
                     title: 'ĐĂNG NHẬP HỆ THỐNG',
@@ -140,11 +147,14 @@ class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
                           color: Color(0xff334771),
                           fontWeight: FontWeight.bold,
                           fontSize: 13)),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
+                  const Text('Khám phá các vai trò với dữ liệu mô phỏng.',
+                      style: TextStyle(fontSize: 14, color: Color(0xFF475569))),
+                  const SizedBox(height: 16),
                   Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 8,
-                      runSpacing: 6,
+                      runSpacing: 8,
                       children: [
                         for (final p in Profile.values)
                           FilledButton.tonal(
@@ -182,41 +192,47 @@ class _RoleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white24),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: Colors.white, size: 40),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15)),
-                  const SizedBox(height: 4),
-                  Text(subtitle,
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 12)),
-                ],
+    return Semantics(
+        button: true,
+        child: Material(
+            color: color,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, color: Colors.white, size: 40),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15)),
+                          const SizedBox(height: 4),
+                          Text(subtitle,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  height: 1.5)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.arrow_forward_ios,
+                        color: Colors.white70, size: 16),
+                  ],
+                ),
               ),
-            ),
-            const Icon(Icons.arrow_forward_ios,
-                color: Colors.white70, size: 16),
-          ],
-        ),
-      ),
-    );
+            )));
   }
 }
