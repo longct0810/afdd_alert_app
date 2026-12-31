@@ -5,6 +5,7 @@ import 'package:afdd_alert_app/services/auth_session_store.dart';
 import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:afdd_alert_app/smartgrid/grid_shell.dart';
 import 'package:afdd_alert_app/smartgrid/mock_repository.dart';
+import 'package:afdd_alert_app/smartgrid/stations_repository.dart';
 import 'package:afdd_alert_app/widgets/personal_account_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -79,6 +80,18 @@ void main() {
     await tester.tap(find.text('Cá nhân'));
     await tester.pumpAndSettle();
     expect(find.byType(PersonalAccountView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('restored session uses the live stations repository',
+      (tester) async {
+    final store = MemoryAuthSessionStore()..user = user;
+    await tester
+        .pumpWidget(MaterialApp(home: RoleSelectorScreen(sessionStore: store)));
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<GridShell>(find.byType(GridShell));
+    expect(shell.repository, isA<StationsRepository>());
     await tester.pumpWidget(const SizedBox());
   });
 

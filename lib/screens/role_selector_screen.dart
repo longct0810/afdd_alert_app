@@ -5,6 +5,7 @@ import '../smartgrid/grid_shell.dart';
 import '../smartgrid/domain.dart';
 import '../smartgrid/mock_repository.dart';
 import '../services/auth_session_store.dart';
+import '../smartgrid/stations_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'login_screen.dart';
 
@@ -45,7 +46,8 @@ class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
                 builder: (_) => GridShell(
                     user: user,
                     sessionStore: widget.sessionStore,
-                    repository: widget.repositoryBuilder?.call(user),
+                    repository: widget.repositoryBuilder?.call(user) ??
+                        StationsRepository(user),
                     profile: switch (user.accountType) {
                       MobileAccountType.allBranches => Profile.manager,
                       MobileAccountType.stationTechnician => Profile.technician,
