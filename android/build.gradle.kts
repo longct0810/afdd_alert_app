@@ -17,9 +17,9 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
-    if (name == "share_plus") {
+    if (name in setOf("share_plus", "firebase_core", "firebase_messaging")) {
         afterEvaluate {
-            // share_plus 7.2.2 pins API 33; its AndroidX dependencies require API 34+.
+            // Use the app compile SDK for plugins that pin older platforms.
             extensions.configure<com.android.build.gradle.LibraryExtension> {
                 compileSdkVersion(36)
             }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1062351058651",
+    "project_id": "amiss-mobile",
+    "storage_bucket": "amiss-mobile.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1062351058651:android:f4ece6ad6e6b97402d7efe",
+        "android_client_info": {
+          "package_name": "com.infras.amiss"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJW4r4Ak1TC_SnDJ7MnZ7vsNFE0WjOkK0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

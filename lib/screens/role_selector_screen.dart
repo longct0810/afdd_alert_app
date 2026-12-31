@@ -6,6 +6,7 @@ import '../smartgrid/mock_repository.dart';
 import '../services/auth_session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'login_screen.dart';
+import '../notifications/notifications.dart';
 
 class RoleSelectorScreen extends StatefulWidget {
   final AuthSessionStore sessionStore;
@@ -126,6 +127,7 @@ class _RoleSelectorScreenState extends State<RoleSelectorScreen> {
                       ),
                     ),
                   ),
+                  NotificationSettingsTile(controller: pushNotifications),
                   if (_restoreError != null) ...[
                     const SizedBox(height: 12),
                     Card(
