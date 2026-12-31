@@ -49,6 +49,14 @@ class _NotificationSettingsScreenState
             const Text(
               'Nhận thông báo gửi từ Firebase Console cho Amiss Mobile. Mã FCM bên dưới dùng để gửi thử đến điện thoại này.',
             ),
+            if (c.canReceive) ...[
+              const SizedBox(height: 12),
+              Text(
+                c.registered
+                    ? 'Đã đăng ký thiết bị nhận thông báo với SmartGrid.'
+                    : 'Chưa đăng ký thiết bị với SmartGrid. Đăng nhập rồi làm mới để đồng bộ.',
+              ),
+            ],
             if (c.error != null) ...[
               const SizedBox(height: 12),
               Text(c.error!, key: const ValueKey('push-error')),

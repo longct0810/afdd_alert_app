@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import '../services/auth_repository.dart';
+import 'push_registration.dart';
 
 enum PushPermission { notDetermined, denied, authorized }
 
@@ -42,6 +44,10 @@ abstract interface class PushGateway {
 
 class PushController extends ChangeNotifier {
   final PushGateway gateway;
+  final PushRegistration? registration;
+  bool registered = false;
+  bool _hasAccount = false;
+  bool _disabling = false;
   bool initialized = false, busy = false, enabled = false;
   String? token, error;
   PushPermission permission = PushPermission.notDetermined;
@@ -51,7 +57,38 @@ class PushController extends ChangeNotifier {
   final _openedIds = <String>{};
   bool _disposed = false;
 
-  PushController(this.gateway);
+  PushController(this.gateway, {this.registration});
+
+  Future<void> setAccount(AuthUser? user) async {
+    if (!supported || registration == null) return;
+    try {
+      await registration!.setAccount(user);
+    } catch (_) {
+      error = 'Chưa hủy đăng ký thông báo với SmartGrid. Vui lòng thử lại.';
+      _changed();
+      rethrow;
+    }
+    _hasAccount = user != null;
+    if (user == null) {
+      registered = false;
+      _changed();
+      return;
+    }
+    if (initialized) await _syncRegistration();
+  }
+
+  Future<void> _syncRegistration() async {
+    if (registration == null) return;
+    registered = false;
+    try {
+      await registration!.sync(canReceive ? token : null);
+      registered = _hasAccount && canReceive && token?.isNotEmpty == true;
+    } catch (_) {
+      error = 'Chưa đồng bộ đăng ký thông báo với SmartGrid. Hãy thử làm mới.';
+    }
+    _changed();
+  }
+
   bool get supported => gateway.supported;
   bool get canReceive =>
       initialized && enabled && permission == PushPermission.authorized;
@@ -71,9 +108,18 @@ class PushController extends ChangeNotifier {
         _subscriptions.add(
           gateway.tokenChanges.listen(
             (value) {
-              if (canReceive) {
+              if (canReceive && !_disabling) {
                 token = value;
                 _changed();
+                unawaited(
+                  _syncRegistration().then((_) => _changed()).catchError((
+                    Object _,
+                  ) {
+                    error =
+                        'Chưa đăng ký được mã FCM với SmartGrid. Hãy thử làm mới.';
+                    _changed();
+                  }),
+                );
               }
             },
             onError: (Object _) {
@@ -108,6 +154,7 @@ class PushController extends ChangeNotifier {
       if (enabled && permission == PushPermission.authorized) {
         token = await gateway.token();
       }
+      await _syncRegistration();
     } catch (_) {
       error =
           'Chưa kết nối được Firebase. Kiểm tra mạng, Google Play services và cấu hình ứng dụng rồi thử lại.';
@@ -153,6 +200,7 @@ class PushController extends ChangeNotifier {
       await gateway.saveEnabled(enabled);
       await gateway.setEnabled(enabled);
       token = enabled ? await gateway.token() : null;
+      await _syncRegistration();
       if (enabled && (token == null || token!.isEmpty)) {
         error = 'Đã bật quyền nhưng chưa lấy được mã FCM. Hãy thử làm mới.';
       }
@@ -178,6 +226,7 @@ class PushController extends ChangeNotifier {
       final active = enabled && permission == PushPermission.authorized;
       await gateway.setEnabled(active);
       token = active ? await gateway.token() : null;
+      await _syncRegistration();
       if (active && (token == null || token!.isEmpty)) {
         error = 'Chưa lấy được mã FCM. Hãy thử lại.';
       }
@@ -193,9 +242,12 @@ class PushController extends ChangeNotifier {
   Future<void> disable() async {
     if (!initialized || busy) return;
     busy = true;
+    _disabling = true;
     error = null;
     _changed();
     try {
+      await registration?.sync(null);
+      registered = false;
       await gateway.setEnabled(false);
       await gateway.revoke();
       await gateway.saveEnabled(false);
@@ -204,6 +256,7 @@ class PushController extends ChangeNotifier {
     } catch (_) {
       error = 'Chưa hoàn tất tắt thông báo. Vui lòng thử lại.';
     } finally {
+      _disabling = false;
       busy = false;
       _changed();
     }
