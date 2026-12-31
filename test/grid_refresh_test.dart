@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:afdd_alert_app/smartgrid/grid_shell.dart';
+import 'package:afdd_alert_app/smartgrid/device_telemetry.dart';
 import 'package:afdd_alert_app/smartgrid/scada_view.dart';
 import 'package:afdd_alert_app/smartgrid/stations_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ class RefreshRepository extends StationsRepository {
   Completer<List<Site>>? nextSites;
   Completer<List<DeviceReading>>? nextReadings;
   int deviceCalls = 0;
+  int loadCalls = 0;
   List<Site> sites() => [
         Site(
             '001',
@@ -39,8 +41,11 @@ class RefreshRepository extends StationsRepository {
   @override
   Future<Map<String, dynamic>> loadProfile() async => {};
   @override
-  Future<List<Site>> load() async =>
-      nextSites == null ? sites() : await nextSites!.future;
+  Future<List<Site>> load() async {
+    loadCalls++;
+    return nextSites == null ? sites() : await nextSites!.future;
+  }
+
   @override
   Future<List<DeviceReading>> loadDeviceData(
       String code, String deviceId) async {
@@ -67,11 +72,17 @@ void main() {
     repo.nextSites = Completer<List<Site>>();
     repo.nextReadings = Completer<List<DeviceReading>>();
     await tester.pump(const Duration(seconds: 30));
+    expect(repo.loadCalls, 2);
     expect(tester.state(find.byType(ScadaView)), same(viewState));
     expect(scroll.position.pixels, offset);
     repo.nextSites!.complete(repo.sites());
     await tester.pump();
     await tester.pump();
+    expect(
+        tester
+            .widget<DeviceTelemetry>(find.byType(DeviceTelemetry))
+            .refreshVersion,
+        1);
     expect(repo.deviceCalls, 2);
     expect(tester.state(find.byType(ScadaView)), same(viewState));
     expect(find.text('230.000'), findsOneWidget);
@@ -87,6 +98,13 @@ void main() {
     repo.nextSites!.complete(repo.sites());
     await tester.pump();
     await tester.pump();
+    expect(repo.loadCalls, 3);
+    expect(
+        tester
+            .widget<DeviceTelemetry>(find.byType(DeviceTelemetry))
+            .refreshVersion,
+        2);
+    expect(repo.deviceCalls, 3);
     repo.nextReadings!.complete(const [
       DeviceReading('5000', '', '231', ''),
       DeviceReading('5073', '', '1.2', ''),

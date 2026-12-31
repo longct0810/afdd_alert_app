@@ -1,3 +1,4 @@
+import '../app_theme.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -258,18 +259,7 @@ class _AfddMqttScreenState extends State<AfddMqttScreen> {
 
   @override
   Widget build(BuildContext context) => Theme(
-        data: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: _afddTeal,
-            surface: const Color(0xfff4f8f7),
-          ),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: _afddTeal,
-            foregroundColor: Colors.white,
-          ),
-          cardTheme: const CardThemeData(color: Colors.white, elevation: 0),
-        ),
+        data: amissTheme(seedColor: _afddTeal),
         child: Scaffold(
           appBar: AppBar(
             automaticallyImplyLeading: false,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:afdd_alert_app/services/auth_repository.dart';
 import 'package:afdd_alert_app/smartgrid/stations_repository.dart';
+import 'package:afdd_alert_app/smartgrid/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,6 +12,450 @@ void main() {
       displayName: 'Operator',
       accountType: MobileAccountType.stationTechnician,
       accessToken: 'jwt');
+  test('AMI accounts are scoped to the metering module', () async {
+    const amiUser = AuthUser(
+        id: 'ami',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo =
+        StationsRepository(amiUser, client: MockClient((request) async {
+      final station = {
+        'code': '001',
+        'name': 'Đơn vị AMI',
+        'devices': [
+          {'id_thietbi': '42', 'name': 'Công tơ 42', 'loaithietbi': 'AMI'}
+        ]
+      };
+      return http.Response.bytes(
+          utf8.encode(jsonEncode(request.url.path.endsWith('/overview')
+              ? {
+                  'stations': [
+                    {
+                      'code': '001',
+                      'state': 'fresh',
+                      'lastSeen': DateTime.now().millisecondsSinceEpoch
+                    }
+                  ]
+                }
+              : {
+                  'stations': [station]
+                })),
+          200);
+    }));
+
+    final site = (await repo.load()).single;
+    expect(site.devices(Module.meter).single.name, 'Công tơ 42');
+    expect(site.devices(Module.station), isEmpty);
+    expect(site.access[Module.meter],
+        {Grant.acknowledge, Grant.assign, Grant.resolve});
+  });
+  test('AMI quality calls use the login category and parse both cursors',
+      () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final requests = <http.Request>[];
+    final repo =
+        StationsRepository(amiUser, client: MockClient((request) async {
+      requests.add(request);
+      expect(request.method, 'POST');
+      expect(request.headers['authorization'], 'Bearer jwt');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (request.url.path == '/api/thongkechatluong') {
+        expect(body, {
+          'v_danhmucid': '001001002001',
+          'v_ngay': '24/12/2026',
+          'v_starttime': '00:00',
+          'v_currenttime': '09:23',
+          'v_mataikhoan': 1,
+        });
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'cv_1': [
+                {
+                  'danhmucid': '001001002001003',
+                  'tendanhmuc': 'CHỢ LONG BIÊN',
+                  'tongonline': '10',
+                  'docthanhcong': '593',
+                  'chuacodulieu': '9',
+                  'tongdiemdo': '602',
+                  'tyle': '98.50',
+                  'tyleonline': '1.66',
+                }
+              ],
+              'cv_2': [
+                {
+                  'danhmucid': '001001002001',
+                  'tendanhmuc': 'ĐIỆN LỰC TỪ LIÊM',
+                  'tongonline': '10',
+                  'chuacodulieu': '9',
+                  'docthanhcong': '600',
+                  'tongdiemdo': '609',
+                  'tyleonline': '1.64',
+                  'tyledocthanhcong': '98.52',
+                }
+              ]
+            })),
+            200);
+      }
+
+      expect(request.url.path, '/api/thongkechatluong_getdiemdoloi');
+      expect(body, {
+        'v_danhmucid': '001001002001003',
+        'v_ngay': '24/12/2026',
+        'v_starttime': '00:00',
+        'v_currenttime': '09:23',
+        'v_mataikhoan': 1,
+        'v_phanbiet': 'cv_1',
+      });
+      return http.Response.bytes(
+          utf8.encode(jsonEncode([
+            {
+              'code': '001001002001003',
+              'tenkhachhang': 'C test',
+              'socongto': '123456782',
+              'macot': null,
+              'codulieu': 0,
+              'ketnoi': '4',
+              'tendanhmuc': 'CHỢ LONG BIÊN',
+            },
+            {
+              'code': '001001002001003',
+              'tenkhachhang': 'Đã có dữ liệu',
+              'socongto': '123456783',
+              'codulieu': 1,
+              'ketnoi': null,
+            }
+          ])),
+          200);
+    }));
+
+    final report =
+        await repo.loadAmiQualityReport(at: DateTime(2026, 12, 24, 9, 23));
+    expect(report.groups.single.name, 'CHỢ LONG BIÊN');
+    expect(report.groups.single.successfulReads, 593);
+    expect(report.groups.single.dataPercent, 98.5);
+    expect(report.units.single.onlinePercent, 1.64);
+
+    final missing = await repo.loadAmiMissingData(
+        report.groups.single.categoryId, DateTime(2026, 12, 24, 9, 23));
+    expect(missing, hasLength(1));
+    expect(missing.single.id, '123456782');
+    expect(missing.single.customerName, 'C test');
+    expect(missing.single.connectionCode, '4');
+    expect(requests, hasLength(2));
+  });
+  test('AMI stats do not send requests without the account category', () async {
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'),
+        client:
+            MockClient((_) async => throw StateError('Unexpected request')));
+    await expectLater(repo.loadAmiQualityReport(), throwsFormatException);
+  });
+  test('AMI parser accepts backend rows1 and rows2 cursor response', () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(amiUser, client: MockClient((request) {
+      final response = request.url.path.endsWith('getdiemdoloi')
+          ? {'rows1': <dynamic>[]}
+          : {
+              'rows1': [
+                {
+                  'danhmucid': '001001002001003',
+                  'tendanhmuc': 'CHỢ LONG BIÊN',
+                  'tongonline': 10,
+                  'docthanhcong': 593,
+                  'chuacodulieu': 9,
+                  'tongdiemdo': 602,
+                  'tyle': 98.5,
+                  'tyleonline': 1.66,
+                }
+              ],
+              'rows2': [
+                {
+                  'danhmucid': '001001002001',
+                  'tendanhmuc': 'ĐIỆN LỰC TỪ LIÊM',
+                  'tongonline': 10,
+                  'docthanhcong': 600,
+                  'chuacodulieu': 9,
+                  'tongdiemdo': 609,
+                  'tyledocthanhcong': 98.52,
+                  'tyleonline': 1.64,
+                }
+              ]
+            };
+      return Future.value(
+          http.Response.bytes(utf8.encode(jsonEncode(response)), 200));
+    }));
+
+    final report = await repo.loadAmiQualityReport();
+    expect(report.groups.single.categoryId, '001001002001003');
+    expect(report.units.single.name, 'ĐIỆN LỰC TỪ LIÊM');
+    expect(
+        await repo.loadAmiMissingData(
+            report.groups.single.categoryId, DateTime(2026, 12, 24)),
+        isEmpty);
+  });
+  test('AMI operational alerts use the mobile API and parse tracked alert rows',
+      () async {
+    const amiUser = AuthUser(
+        id: '1',
+        categoryId: '001001002001003',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(amiUser, client: MockClient((request) {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/mobile/v1/alerts');
+      expect(request.url.queryParameters, {'type': '-1'});
+      expect(request.headers['authorization'], 'Bearer jwt');
+      return Future.value(http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'alerts': [
+              {
+                'sourceAlertKey': List.filled(64, 'a').join(),
+                'meterId': '123456782',
+                'customerName': 'C test',
+                'alertTime': '24/12/2026 08:15',
+                'latestAlertTime': '24/12/2026 09:23',
+                'alertType': 'Mất dữ liệu',
+                'description': 'Chưa nhận dữ liệu trong ngày',
+                'sequence': '1',
+                'incident': null,
+              }
+            ]
+          })),
+          200));
+    }));
+
+    final alerts = await repo.loadAmiOperationalAlerts();
+    expect(alerts, hasLength(1));
+    expect(alerts.single.meterId, '123456782');
+    expect(alerts.single.customerName, 'C test');
+    expect(alerts.single.alertType, 'Mất dữ liệu');
+    expect(alerts.single.description, 'Chưa nhận dữ liệu trong ngày');
+    expect(alerts.single.sourceAlertKey, List.filled(64, 'a').join());
+  });
+  test(
+      'mobile incident creation accepts 201 and incident listing parses history',
+      () async {
+    final requests = <http.Request>[];
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            categoryId: '001001002001003',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'), client: MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'POST') {
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'created': true,
+              'incident': {
+                'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+                'device': '123456782',
+                'title': 'Mất dữ liệu',
+                'time': '2026-12-29T02:23:00.000Z',
+                'detail': 'Kiểm tra modem',
+                'stage': 'open',
+                'assignee': null,
+                'version': 1,
+                'sourceAlertKey': null,
+                'history': ['Đã tạo phiếu']
+              }
+            })),
+            201);
+      }
+      expect(request.url.path, '/api/mobile/v1/incidents');
+      expect(request.url.queryParameters,
+          {'page': '2', 'limit': '10', 'status': 'open'});
+      return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'incidents': [
+              {
+                'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+                'device': '123456782',
+                'title': 'Mất dữ liệu',
+                'time': '2026-12-29T02:23:00.000Z',
+                'detail': 'Kiểm tra modem',
+                'stage': 'open',
+                'assignee': null,
+                'version': 1,
+                'sourceAlertKey': null,
+                'history': ['Đã tạo phiếu']
+              }
+            ],
+            'page': 2,
+            'hasMore': true
+          })),
+          200);
+    }));
+
+    final created = await repo.createMobileIncident(
+        meterId: '123456782',
+        title: 'Mất dữ liệu',
+        description: 'Kiểm tra modem');
+    final listed =
+        await repo.loadMobileIncidents(status: 'open', page: 2, limit: 10);
+    expect(created.id, 'e4e79751-6701-4f61-94d9-bda08a8a2658');
+    expect(listed.incidents.single.stage, Stage.open);
+    expect(listed.incidents.single.history, ['Đã tạo phiếu']);
+    expect(listed.page, 2);
+    expect(listed.hasMore, isTrue);
+    expect(requests.map((request) => request.method), ['POST', 'GET']);
+    expect(requests.first.headers['authorization'], 'Bearer jwt');
+  });
+
+  test('detail uses exact ID and parses structured history and updated time',
+      () async {
+    const id = 'e4e79751-6701-4f61-94d9-bda08a8a2658';
+    final repo = StationsRepository(user, client: MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, startsWith('/api/mobile/v1/incidents/'));
+      expect(request.headers['authorization'], 'Bearer jwt');
+      return http.Response(
+          jsonEncode({
+            'incident': {
+              'id': id,
+              'device': '99999999999999999999',
+              'title': 'Test',
+              'time': '2026-12-29T01:00:00Z',
+              'detail': 'Test',
+              'stage': 'assigned',
+              'version': 3,
+              'history': ['Legacy'],
+              'updatedAt': '2026-12-29T02:00:00Z',
+              'historyEvents': [
+                {
+                  'actorId': '18',
+                  'action': 'Assigned',
+                  'note': 'Team 1',
+                  'createdAt': '2026-12-29T02:00:00Z'
+                }
+              ]
+            }
+          }),
+          200);
+    }));
+    final result = await repo.loadMobileIncident(id);
+    expect(result.historyEvents.single.actorId, '18');
+    expect(result.historyEvents.single.note, 'Team 1');
+    expect(result.updatedAt, DateTime.utc(2026, 12, 29, 2));
+    expect(result.device, '99999999999999999999');
+    await expectLater(
+        repo.loadMobileIncident('another-id'), throwsA(isA<FormatException>()));
+  });
+
+  test('alert filter preserves meter IDs larger than a JavaScript integer',
+      () async {
+    const ami = AuthUser(
+        id: '1',
+        categoryId: '001',
+        displayName: 'AMI',
+        accountType: MobileAccountType.ami,
+        accessToken: 'jwt');
+    final repo = StationsRepository(ami, client: MockClient((request) async {
+      expect(request.url.queryParameters['meterId'], '99999999999999999999');
+      return http.Response('{"alerts":[]}', 200);
+    }));
+    expect(await repo.loadAmiOperationalAlerts(meterId: '99999999999999999999'),
+        isEmpty);
+  });
+
+  test('API errors expose safe codes and request IDs, never raw server text',
+      () async {
+    final repo = StationsRepository(user,
+        client: MockClient((request) async => http.Response(
+            jsonEncode({
+              'error': 'METER_NOT_IN_ACCOUNT_SCOPE',
+              'requestId': 'ref-123',
+              'message': 'internal SQL secret'
+            }),
+            404)));
+    try {
+      await repo.loadMobileIncident('some-id');
+      fail('Expected a typed API error');
+    } on StationApiException catch (error) {
+      expect(error.status, 404);
+      expect(error.code, 'METER_NOT_IN_ACCOUNT_SCOPE');
+      expect(error.toString(), contains('phạm vi tài khoản'));
+      expect(error.toString(), contains('ref-123'));
+      expect(error.toString(), isNot(contains('internal SQL secret')));
+    }
+  });
+
+  test('mobile incident listing rejects missing pagination metadata', () async {
+    final repository = StationsRepository(user,
+        client: MockClient((_) async => http.Response.bytes(
+            utf8.encode(jsonEncode({'incidents': []})), 200)));
+
+    await expectLater(
+        repository.loadMobileIncidents(), throwsA(isA<FormatException>()));
+  });
+
+  test('mobile incident transitions send expected version and assignee',
+      () async {
+    final repo = StationsRepository(
+        const AuthUser(
+            id: '1',
+            categoryId: '001001002001003',
+            displayName: 'AMI',
+            accountType: MobileAccountType.ami,
+            accessToken: 'jwt'), client: MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path,
+          '/api/mobile/v1/incidents/e4e79751-6701-4f61-94d9-bda08a8a2658');
+      expect(jsonDecode(request.body), {
+        'expectedStage': 'accepted',
+        'expectedVersion': 2,
+        'note': 'Giao việc Đội hiện trường 1',
+        'assignee': 'Đội hiện trường 1'
+      });
+      return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'incident': {
+              'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
+              'device': '123456782',
+              'title': 'Mất dữ liệu',
+              'time': '2026-12-29T02:23:00.000Z',
+              'detail': 'Kiểm tra modem',
+              'stage': 'assigned',
+              'assignee': 'Đội hiện trường 1',
+              'version': 3,
+              'sourceAlertKey': null,
+              'history': ['Đã tạo phiếu', 'Giao việc']
+            }
+          })),
+          200);
+    }));
+    const current = Incident(
+        'e4e79751-6701-4f61-94d9-bda08a8a2658',
+        '123456782',
+        'Mất dữ liệu',
+        '2026-12-29T02:23:00.000Z',
+        'Kiểm tra modem',
+        stage: Stage.accepted,
+        version: 2);
+    final updated = await repo.advance(
+        '001001002001003', current, 'Giao việc Đội hiện trường 1',
+        assignee: 'Đội hiện trường 1');
+    expect(updated.stage, Stage.assigned);
+    expect(updated.version, 3);
+    expect(updated.assignee, 'Đội hiện trường 1');
+  });
   test(
       'reuses login token for profile, directory and summary without inventing device readings',
       () async {

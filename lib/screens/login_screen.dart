@@ -65,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _signIn() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSubmitting || !_formKey.currentState!.validate()) return;
 
     setState(() => _isSubmitting = true);
     try {
@@ -134,10 +134,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F8),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1055BF),
-        foregroundColor: Colors.white,
         title: const Text('Đăng nhập'),
       ),
       body: SafeArea(
@@ -145,16 +142,19 @@ class _LoginScreenState extends State<LoginScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+              constraints: const BoxConstraints(maxWidth: 480),
               child: Card(
+                elevation: 0,
+                color: Theme.of(context).colorScheme.surfaceContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Form(
+                  child: AutofillGroup(
+                      child: Form(
                     key: _formKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const AmissLogo(size: 90),
+                        const AmissLogo(size: 64),
                         const SizedBox(height: 12),
                         const Text(
                           'Đăng nhập hệ thống',
@@ -168,17 +168,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         const Text(
                           'Phạm vi truy cập được xác định theo loại tài khoản.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.black54),
+                          style: TextStyle(
+                              fontSize: 14,
+                              height: 1.5,
+                              color: Color(0xFF475569)),
                         ),
                         const SizedBox(height: 24),
                         TextFormField(
                           controller: _usernameController,
+                          autofillHints: const [AutofillHints.username],
+                          autocorrect: false,
+                          enabled: !_isSubmitting,
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
                           decoration: const InputDecoration(
                             labelText: 'Tài khoản / Số điện thoại',
                             prefixIcon: Icon(Icons.person_outline),
-                            border: OutlineInputBorder(),
                           ),
                           validator: (value) =>
                               value == null || value.trim().isEmpty
@@ -188,13 +193,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: _passwordController,
+                          autofillHints: const [AutofillHints.password],
+                          enabled: !_isSubmitting,
+                          autocorrect: false,
+                          enableSuggestions: false,
                           obscureText: !_isPasswordVisible,
                           textInputAction: TextInputAction.done,
                           onFieldSubmitted: (_) => _signIn(),
                           decoration: InputDecoration(
                             labelText: 'Mật khẩu',
                             prefixIcon: const Icon(Icons.lock_outline),
-                            border: const OutlineInputBorder(),
                             suffixIcon: IconButton(
                               tooltip: _isPasswordVisible
                                   ? 'Ẩn mật khẩu'
@@ -270,7 +278,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ],
                     ),
-                  ),
+                  )),
                 ),
               ),
             ),

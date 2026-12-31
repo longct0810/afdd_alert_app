@@ -13,12 +13,12 @@ class ApiGridRepository implements GridRepository {
   final String baseUrl;
   const ApiGridRepository(this.user,
       {this.client, this.baseUrl = SmartGridAuthRepository.baseUrl});
-  Future<Json> _call(String path, [Json? body]) async {
+  Future<Json> _call(String path, {Json? body, String? method}) async {
     final token = user.accessToken, cookie = user.sessionCookie;
     if (token == null && cookie == null) throw StateError('Missing session');
     final uri = Uri.parse(baseUrl).resolve('/api/mobile/v1/$path');
     if (uri.scheme != 'https') throw StateError('HTTPS required');
-    final request = http.Request(body == null ? 'GET' : 'POST', uri)
+    final request = http.Request(method ?? (body == null ? 'GET' : 'POST'), uri)
       ..followRedirects = false;
     request.headers.addAll({
       'Accept': 'application/json',
@@ -34,7 +34,7 @@ class ApiGridRepository implements GridRepository {
           .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         throw http.ClientException('HTTP ${response.statusCode}', uri);
       }
       return jsonDecode(utf8.decode(response.bodyBytes)) as Json;
@@ -80,24 +80,24 @@ class ApiGridRepository implements GridRepository {
         events, Map<String, String>.from(data['reports']));
   }
 
-  Incident _event(Json e) =>
-      Incident(e['id'], e['device'], e['title'], e['time'], e['detail'],
-          urgent: e['urgent'],
-          stage: Stage.values.byName(e['stage']),
-          history: List<String>.from(e['history']));
+  Incident _event(Json e) => Incident.fromJson(e);
   @override
-  Future<Incident> advance(String site, Incident current, String note) async {
+  Future<Incident> advance(String site, Incident current, String note,
+      {String? assignee}) async {
     if (current.stage == Stage.closed) throw StateError('Closed');
-    final response = await _call('events/advance', {
-      'site': site,
-      'id': current.id,
-      'expectedStage': current.stage.name,
-      'note': note
-    });
-    final result = _event(response['event']);
+    final response = await _call('incidents/${Uri.encodeComponent(current.id)}',
+        body: {
+          'expectedStage': current.stage.name,
+          'expectedVersion': current.version,
+          'note': note,
+          if (assignee != null) 'assignee': assignee,
+        },
+        method: 'PATCH');
+    final result = _event(response['incident']);
     if (result.id != current.id ||
         result.device != current.device ||
-        result.stage.index != current.stage.index + 1) {
+        result.stage.index != current.stage.index + 1 ||
+        result.version != current.version + 1) {
       throw const FormatException('Invalid update');
     }
     return result;

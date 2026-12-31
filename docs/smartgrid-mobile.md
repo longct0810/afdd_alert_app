@@ -28,7 +28,7 @@ Dữ liệu thay đổi, ghim, đề nghị và chế độ sáng tối chỉ t�
 
 ### Đăng nhập và phạm vi tài khoản
 
-Ứng dụng gọi `POST /api/login` tại `http://dev1app.ifc.com.vn:6573` với JSON gồm `username` và `password`. Có thể cấu hình host bằng `--dart-define=SMARTGRID_AUTH_BASE_URL=...`. Phạm vi không lấy từ lựa chọn trên màn hình; app đọc `loaitaikhoan_mb` trong hồ sơ tài khoản do API trả về:
+Ứng dụng gọi `POST /api/login` tại `https://dev1app.ifc.com.vn:6573` với JSON gồm `username` và `password`. Có thể cấu hình host bằng `--dart-define=SMARTGRID_AUTH_BASE_URL=...`. Phạm vi không lấy từ lựa chọn trên màn hình; app đọc `loaitaikhoan_mb` trong hồ sơ tài khoản do API trả về:
 
 | `loaitaikhoan_mb` | Phạm vi | Hồ sơ app |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ Dữ liệu thay đổi, ghim, đề nghị và chế độ sáng tối chỉ t�
 | `1` | AMI | Chuyên viên AMI |
 | `2` | DreaHome | Dream Home |
 
-Mã thiếu hoặc không hỗ trợ sẽ từ chối đăng nhập thay vì gán phạm vi mặc định. HTTP hiện chỉ được cho phép với host dev này trên Android/iOS; thông tin đăng nhập không được mã hóa trên đường truyền. Chỉ dùng để phát triển, không dùng production; cần chuyển máy chủ sang HTTPS trước khi phát hành.
+Mã thiếu hoặc không hỗ trợ sẽ từ chối đăng nhập thay vì gán phạm vi mặc định. API mặc định dùng HTTPS; cấu hình server phải cung cấp TLS hợp lệ cho `dev1app.ifc.com.vn`.
 
 ### Biểu đồ lịch sử cho tài khoản loại 0
 
@@ -127,8 +127,8 @@ Cảnh báo chỉ đọc, không tạo phiếu hay cung cấp thao tác điều 
 
 ### Flutter Web và CORS
 
-Login và API trạm mặc định cùng dùng `http://dev1app.ifc.com.vn:6573`
-(cổng dev này chưa hỗ trợ TLS). `SMARTGRID_AUTH_BASE_URL` mặc định theo
+Login và API trạm mặc định cùng dùng `https://dev1app.ifc.com.vn:6573`.
+`SMARTGRID_AUTH_BASE_URL` mặc định theo
 `SMARTGRID_BASE_URL`, có thể ghi đè riêng khi cần.
 
 Server SMARTGRID_ dùng danh sách `CORS_ORIGINS`. Để cho phép cổng localhost

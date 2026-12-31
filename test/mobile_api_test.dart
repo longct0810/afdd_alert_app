@@ -13,14 +13,17 @@ void main() {
       accessToken: 'sample');
   test('snapshot scopes devices and confirms event transitions', () async {
     final event = {
-      'id': 'E1',
+      'id': 'e4e79751-6701-4f61-94d9-bda08a8a2658',
       'device': 'CT1',
       'title': 'Thiếu dữ liệu',
       'detail': 'I/O',
       'stage': 'open',
       'history': [],
       'urgent': false,
-      'time': '09:42'
+      'time': '09:42',
+      'assignee': null,
+      'version': 1,
+      'sourceAlertKey': null
     };
     final client = MockClient((request) async {
       expect(request.headers['authorization'], 'Bearer sample');
@@ -55,11 +58,13 @@ void main() {
             })),
             200);
       }
-      expect(request.url.path, '/api/mobile/v1/events/advance');
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/mobile/v1/incidents/${event['id']}');
       expect(jsonDecode(request.body)['expectedStage'], 'open');
+      expect(jsonDecode(request.body)['expectedVersion'], 1);
       return http.Response.bytes(
           utf8.encode(jsonEncode({
-            'event': {...event, 'stage': 'accepted'}
+            'incident': {...event, 'stage': 'accepted', 'version': 2}
           })),
           200);
     });

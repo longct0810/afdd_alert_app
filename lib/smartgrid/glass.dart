@@ -11,31 +11,16 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final base = Theme.of(context).colorScheme.surfaceContainer;
+    final scheme = Theme.of(context).colorScheme;
     final edge = BorderRadius.circular(radius);
     final pane = DecoratedBox(
         decoration: BoxDecoration(
             borderRadius: edge,
-            border: Border.all(
-                color: Colors.white.withValues(alpha: dark ? .2 : .86),
-                width: 1.3),
-            gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.alphaBlend(
-                      (tint ?? Colors.white).withValues(
-                          alpha: tint != null
-                              ? .14
-                              : dark
-                                  ? .08
-                                  : .5),
-                      base.withValues(alpha: .8)),
-                  Color.alphaBlend(
-                      (tint ?? Colors.lightBlue)
-                          .withValues(alpha: tint != null ? .10 : .03),
-                      base.withValues(alpha: .64))
-                ])),
+            border: Border.all(color: scheme.outlineVariant),
+            color: tint == null
+                ? scheme.surfaceContainer
+                : Color.alphaBlend(tint!.withValues(alpha: dark ? .10 : .04),
+                    scheme.surfaceContainer)),
         child: Material(type: MaterialType.transparency, child: child));
     return DecoratedBox(
         decoration: BoxDecoration(borderRadius: edge, boxShadow: const [
@@ -57,33 +42,7 @@ class Sky extends StatelessWidget {
   const Sky(this.child, {super.key});
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-        decoration: BoxDecoration(
-            gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: dark
-                    ? const [
-                        Color(0xff153966),
-                        Color(0xff091526),
-                        Color(0xff192a4b)
-                      ]
-                    : const [
-                        Color(0xffa7dfff),
-                        Color(0xffe5f7ff),
-                        Color(0xffd7dfff),
-                        Color(0xffb6f3ea)
-                      ])),
-        child: DecoratedBox(
-            decoration: BoxDecoration(
-                gradient: RadialGradient(
-                    center: const Alignment(.94, -.63),
-                    radius: .63,
-                    colors: [
-                  Colors.white.withValues(alpha: dark ? .08 : .74),
-                  Colors.white.withValues(alpha: 0)
-                ])),
-            child: child));
+    return ColoredBox(
+        color: Theme.of(context).colorScheme.surface, child: child);
   }
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../notifications/notifications.dart';
 
 class PersonalAccountView extends StatelessWidget {
   final String displayName;
@@ -74,6 +75,12 @@ class PersonalAccountView extends StatelessWidget {
             ),
           ),
         ),
+        PersonalAccountSection(
+            title: 'Thông báo',
+            icon: Icons.notifications_outlined,
+            children: [
+              NotificationSettingsTile(controller: pushNotifications)
+            ]),
         ...sections,
       ],
     );

@@ -1,3 +1,4 @@
+import '../app_theme.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
@@ -131,17 +132,7 @@ class _DreamhomeScreenState extends State<DreamhomeScreen>
 
   @override
   Widget build(BuildContext context) => Theme(
-      data: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: homeTeal, surface: const Color(0xfff4f8f7)),
-          appBarTheme: const AppBarTheme(
-              backgroundColor: homeTeal, foregroundColor: Colors.white),
-          cardTheme: const CardThemeData(color: Colors.white, elevation: 0),
-          inputDecorationTheme: const InputDecorationTheme(
-              border: OutlineInputBorder(),
-              filled: true,
-              fillColor: Colors.white)),
+      data: amissTheme(seedColor: homeTeal),
       child: Builder(
           builder: (context) => Scaffold(
                 appBar: AppBar(title: const Text('Dreamhome'), actions: [

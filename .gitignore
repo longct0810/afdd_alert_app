@@ -4,6 +4,7 @@
 *.log
 *.pyc
 *.swp
+/.afdd-mqtt.local.json
 .buildlog/
 .history
 

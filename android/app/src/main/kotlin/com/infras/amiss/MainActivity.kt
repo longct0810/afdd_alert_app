@@ -1,4 +1,4 @@
-package com.example.afdd_alert_app
+package com.infras.amiss
 
 import io.flutter.embedding.android.FlutterActivity
 
