@@ -7,10 +7,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../firebase_options.dart';
 import 'push_controller.dart';
 
 const channelId = 'amiss_general';
 const _enabledKey = 'amiss.notifications.enabled';
+const _webVapidKey =
+    'BKnilp4palWP-_iQTL0F_h0KhCDA-NzH3bhoYF3dwIyvfaVTqLnxC_hFxALz4LCvoHQF43Kw02TZRkT4scMROSI';
 
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundMessage(RemoteMessage message) async {
@@ -27,7 +30,9 @@ class FirebasePushGateway implements PushGateway {
   FirebaseMessaging get _messaging => FirebaseMessaging.instance;
   @override
   bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
   @override
   // Console test messages target FCM registration tokens. Keep token mode,
   // rather than switching this app to the optional FID registration mode.
@@ -59,14 +64,24 @@ class FirebasePushGateway implements PushGateway {
   @override
   Future<void> initialize() async {
     if (_ready) return;
-    await Firebase.initializeApp().timeout(const Duration(seconds: 10));
+    await Firebase.initializeApp(
+      options: kIsWeb ? DefaultFirebaseOptions.web : null,
+    ).timeout(const Duration(seconds: 10));
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundMessage);
-    await _local.initialize(
+    final localNotificationsReady = await _local.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_stat_amiss'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       ),
       onDidReceiveNotificationResponse: _onLocalOpen,
     );
+    if (localNotificationsReady == false) {
+      throw StateError('Local notification initialization failed.');
+    }
     await _local
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -113,8 +128,12 @@ class FirebasePushGateway implements PushGateway {
 
   @override
   Future<String?> token() {
+    // Keep using registration tokens for Firebase Console test messages.
     // ignore: deprecated_member_use
-    return _messaging.getToken().timeout(const Duration(seconds: 20));
+    final tokenRequest = _messaging.getToken(
+      vapidKey: kIsWeb ? _webVapidKey : null,
+    );
+    return tokenRequest.timeout(const Duration(seconds: 20));
   }
 
   @override
@@ -130,23 +149,45 @@ class FirebasePushGateway implements PushGateway {
   }
 
   @override
-  Future<void> show(PushNotice notice) => _local.show(
-    id: notice.id.hashCode & 0x7fffffff,
-    title: notice.title,
-    body: notice.body,
-    notificationDetails: const NotificationDetails(
-      android: AndroidNotificationDetails(
-        channelId,
-        'Thông báo Amiss Mobile',
-        channelDescription: 'Thông báo gửi từ Firebase Console',
-        importance: Importance.high,
-        priority: Priority.high,
-        icon: 'ic_stat_amiss',
-        visibility: NotificationVisibility.private,
-      ),
-    ),
-    payload: jsonEncode(notice.toJson()),
-  );
+  Future<void> show(PushNotice notice) {
+    final details = kIsWeb
+        ? NotificationDetails(
+            web: WebNotificationDetails(
+              iconUrl: Uri(path: 'icons/Icon-192.png'),
+            ),
+          )
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.android => const NotificationDetails(
+              android: AndroidNotificationDetails(
+                channelId,
+                'Thông báo Amiss Mobile',
+                channelDescription: 'Thông báo gửi từ Firebase Console',
+                importance: Importance.high,
+                priority: Priority.high,
+                icon: 'ic_stat_amiss',
+                visibility: NotificationVisibility.private,
+              ),
+            ),
+            TargetPlatform.iOS => const NotificationDetails(
+              iOS: DarwinNotificationDetails(
+                presentAlert: true,
+                presentBadge: true,
+                presentSound: true,
+              ),
+            ),
+            _ => throw UnsupportedError(
+              'Local notifications are not configured for this platform.',
+            ),
+          };
+    return _local.show(
+      id: notice.id.hashCode & 0x7fffffff,
+      title: notice.title,
+      body: notice.body,
+      notificationDetails: details,
+      payload: jsonEncode(notice.toJson()),
+    );
+  }
+
   @override
   Future<PushNotice?> initialNotice() async {
     final remote = await _messaging.getInitialMessage().timeout(

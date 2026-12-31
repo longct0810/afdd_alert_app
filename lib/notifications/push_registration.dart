@@ -1,10 +1,19 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_repository.dart';
+
+class PushRegistrationException implements Exception {
+  final String message;
+  const PushRegistrationException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 abstract interface class PushRegistration {
   Future<void> setAccount(AuthUser? user);
@@ -20,6 +29,16 @@ class SmartGridPushRegistration implements PushRegistration {
     this.client,
     this.baseUrl = SmartGridAuthRepository.baseUrl,
   });
+
+  String get _platform => kIsWeb
+      ? 'web'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'android',
+          TargetPlatform.iOS => 'ios',
+          _ => throw UnsupportedError(
+            'Push registration is not configured for this platform.',
+          ),
+        };
 
   Future<void> _serial(Future<void> Function() action) {
     final result = _queue.then((_) => action());
@@ -40,20 +59,24 @@ class SmartGridPushRegistration implements PushRegistration {
     final id =
         '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
     if (!await prefs.setString(key, id)) {
-      throw StateError('Cannot save installation ID');
+      throw const PushRegistrationException('Không lưu được mã thiết bị.');
     }
     return id;
   }
 
   Future<void> _call(AuthUser user, String? token) async {
     if (user.accessToken?.isNotEmpty != true) {
-      throw StateError('Login required');
+      throw const PushRegistrationException(
+        'Vui lòng đăng nhập lại để đồng bộ thông báo.',
+      );
     }
     final id = await _installationId();
     final uri = Uri.parse(
       baseUrl,
     ).resolve('/api/mobile/v1/push/devices${token == null ? '/$id' : ''}');
-    if (uri.scheme != 'https') throw StateError('HTTPS required');
+    if (uri.scheme != 'https') {
+      throw const PushRegistrationException('API thông báo cần kết nối HTTPS.');
+    }
     final request = http.Request(token == null ? 'DELETE' : 'PUT', uri)
       ..followRedirects = false
       ..headers.addAll({
@@ -65,7 +88,7 @@ class SmartGridPushRegistration implements PushRegistration {
       request.body = jsonEncode({
         'installationId': id,
         'token': token,
-        'platform': 'android',
+        'platform': _platform,
       });
     }
     final connection = client ?? http.Client();
@@ -75,14 +98,26 @@ class SmartGridPushRegistration implements PushRegistration {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != (token == null ? 204 : 200)) {
-        throw StateError('Push registration HTTP ${response.statusCode}');
+        throw PushRegistrationException(
+          'Chưa đồng bộ được thông báo với SmartGrid (HTTP ${response.statusCode}).',
+        );
       }
-      if (token != null &&
-          (jsonDecode(response.body) as Map)['registered'] != true) {
-        throw StateError('Invalid registration response');
+      if (token != null && !_isRegistered(response.body)) {
+        throw const PushRegistrationException(
+          'SmartGrid chưa xác nhận đăng ký thiết bị.',
+        );
       }
     } finally {
       if (client == null) connection.close();
+    }
+  }
+
+  bool _isRegistered(String body) {
+    try {
+      final value = jsonDecode(body);
+      return value is Map && value['registered'] == true;
+    } on FormatException {
+      return false;
     }
   }
 

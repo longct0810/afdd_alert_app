@@ -27,7 +27,7 @@ class _NotificationSettingsScreenState
       builder: (context, _) {
         final c = widget.controller;
         final status = !c.supported
-            ? 'Phiên bản này mới cấu hình Firebase cho Android.'
+            ? 'Phiên bản này chưa hỗ trợ thông báo trên nền tảng hiện tại.'
             : c.busy
             ? 'Đang cập nhật…'
             : c.canReceive
@@ -47,7 +47,7 @@ class _NotificationSettingsScreenState
             ),
             const SizedBox(height: 12),
             const Text(
-              'Nhận thông báo gửi từ Firebase Console cho Amiss Mobile. Mã FCM bên dưới dùng để gửi thử đến điện thoại này.',
+              'Nhận thông báo Firebase trên thiết bị này. Mã FCM dùng để gửi thử từ Firebase Console hoặc đăng ký thiết bị với SmartGrid.',
             ),
             if (c.canReceive) ...[
               const SizedBox(height: 12),
@@ -105,7 +105,7 @@ class _NotificationSettingsScreenState
             ],
             const SizedBox(height: 20),
             const Text(
-              'Trong Firebase Console: Messaging → tạo thông báo → Send test message → dán mã FCM. Thử khi app đang mở và khi đã về màn hình chính của điện thoại.',
+              'Trong Firebase Console: Messaging → tạo thông báo → Send test message → dán mã FCM. Trên web, hãy cho phép thông báo trong trình duyệt và mở ứng dụng qua HTTPS.',
             ),
           ],
         );

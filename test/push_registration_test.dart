@@ -3,6 +3,7 @@ import 'package:afdd_alert_app/notifications/push_controller.dart';
 import 'dart:convert';
 import 'package:afdd_alert_app/notifications/push_registration.dart';
 import 'package:afdd_alert_app/services/auth_repository.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -94,6 +95,7 @@ void main() {
         first['installationId'],
       );
       expect(jsonDecode(requests[1].body)['token'], 'token-two');
+      expect(jsonDecode(requests[1].body)['platform'], 'android');
       expect(requests.last.method, 'DELETE');
       expect(
         requests.last.url.path,
@@ -103,6 +105,23 @@ void main() {
       expect(requests.length, 3);
     },
   );
+  test('registration reports the active iOS platform to SmartGrid', () async {
+    final requests = <http.Request>[];
+    final registry = SmartGridPushRegistration(
+      client: MockClient((request) async {
+        requests.add(request);
+        return http.Response('{"registered":true}', 200);
+      }),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await registry.setAccount(user);
+      await registry.sync('ios-registration-token-123456');
+      expect(jsonDecode(requests.single.body)['platform'], 'ios');
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
   test(
     'server errors are retryable and never accepted as successful registration',
     () async {
@@ -115,9 +134,75 @@ void main() {
         ),
       );
       await registry.setAccount(user);
-      await expectLater(registry.sync('token'), throwsStateError);
+      await expectLater(
+        registry.sync('token'),
+        throwsA(isA<PushRegistrationException>()),
+      );
       fail = false;
       await registry.sync('token');
     },
   );
+  test('failed logout keeps account so unregister can be retried', () async {
+    var failDelete = true;
+    final requests = <http.Request>[];
+    final registry = SmartGridPushRegistration(
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.method == 'DELETE') {
+          return http.Response('', failDelete ? 503 : 204);
+        }
+        return http.Response('{"registered":true}', 200);
+      }),
+    );
+    await registry.setAccount(user);
+    await registry.sync('token-one');
+    await expectLater(registry.setAccount(null), throwsA(isA<Exception>()));
+    failDelete = false;
+    await registry.setAccount(null);
+    expect(requests.where((r) => r.method == 'DELETE').length, 2);
+    expect(requests.last.headers['Authorization'], 'Bearer session-jwt');
+    await registry.sync('after-logout');
+    expect(requests.length, 3);
+  });
+
+  test(
+    'malformed success responses are retryable registration failures',
+    () async {
+      for (final body in [
+        '<html>proxy error</html>',
+        '[]',
+        'null',
+        '{}',
+        '{"registered":false}',
+      ]) {
+        final registry = SmartGridPushRegistration(
+          client: MockClient((_) async => http.Response(body, 200)),
+        );
+        await registry.setAccount(user);
+        await expectLater(
+          registry.sync('token'),
+          throwsA(isA<PushRegistrationException>()),
+        );
+      }
+    },
+  );
+
+  test('failed unregister keeps notifications enabled for retry', () async {
+    final gateway = fakes.FakePushGateway();
+    final registration = FakeRegistration();
+    final controller = PushController(gateway, registration: registration);
+    await controller.setAccount(user);
+    await controller.enable();
+    registration.fail = true;
+    await controller.disable();
+    expect(controller.enabled, isTrue);
+    expect(controller.token, isNotNull);
+    expect(controller.error, isNotNull);
+    registration.fail = false;
+    await controller.disable();
+    expect(controller.enabled, isFalse);
+    expect(registration.tokens.last, isNull);
+    controller.dispose();
+    await gateway.close();
+  });
 }
